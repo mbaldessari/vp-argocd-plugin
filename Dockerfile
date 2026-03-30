@@ -1,12 +1,13 @@
-FROM golang:1.24 AS builder
+ARG GO_VERSION=1.24.6
+FROM registry.access.redhat.com/ubi9/go-toolset:${GO_VERSION} AS builder
 
 WORKDIR /workspace
 
 # Copy patterns-operator dependency (needed for the replace directive during build)
-COPY patterns-operator/ /workspace/patterns-operator/
+#COPY patterns-operator/ /workspace/patterns-operator/
 
 # Copy plugin source
-COPY vp-argocd-plugin/ /workspace/vp-argocd-plugin/
+COPY ../vp-argocd-plugin/ /workspace/vp-argocd-plugin/
 
 WORKDIR /workspace/vp-argocd-plugin
 RUN CGO_ENABLED=0 GOOS=linux go build -o /vp-argocd-plugin ./cmd/generate/

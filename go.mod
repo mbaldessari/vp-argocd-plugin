@@ -1,6 +1,6 @@
 module github.com/hybrid-cloud-patterns/vp-argocd-plugin
 
-go 1.26.1
+go 1.24.6
 
 require github.com/hybrid-cloud-patterns/patterns-operator v0.0.0
 
