@@ -1,0 +1,129 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestLoadEnv(t *testing.T) {
+	t.Setenv("ARGOCD_ENV_PARAM_VALUE_FILES", "values-global.yaml\nvalues-hub.yaml")
+	t.Setenv("ARGOCD_APP_NAMESPACE", "openshift-gitops")
+
+	env := loadEnv()
+
+	if env["PARAM_VALUE_FILES"] != "values-global.yaml\nvalues-hub.yaml" {
+		t.Errorf("expected PARAM_VALUE_FILES to be mapped, got %q", env["PARAM_VALUE_FILES"])
+	}
+	if env["ARGOCD_APP_NAMESPACE"] != "openshift-gitops" {
+		t.Errorf("expected ARGOCD_APP_NAMESPACE, got %q", env["ARGOCD_APP_NAMESPACE"])
+	}
+}
+
+func TestBuildValueFileArgs(t *testing.T) {
+	td := t.TempDir()
+	writeTestFile(t, filepath.Join(td, "values-global.yaml"), "global: {}")
+	writeTestFile(t, filepath.Join(td, "values-hub.yaml"), "clusterGroup: {}")
+
+	env := map[string]string{
+		"PARAM_VALUE_FILES": "values-global.yaml\nvalues-hub.yaml\nmissing.yaml",
+	}
+
+	args, cleanup := buildValueFileArgs(env, td)
+	if cleanup != nil {
+		defer cleanup()
+	}
+
+	// Should have 2 files (missing.yaml skipped), each with -f prefix
+	if len(args) != 4 {
+		t.Fatalf("expected 4 args (-f file -f file), got %d: %v", len(args), args)
+	}
+	if args[0] != "-f" || args[2] != "-f" {
+		t.Errorf("expected -f flags, got %v", args)
+	}
+}
+
+func TestBuildSetArgs(t *testing.T) {
+	env := map[string]string{
+		"ARGOCD_APP_NAMESPACE": "my-ns",
+		"PARAM_HELM_SET":       "global.pattern=mcg\nglobal.clusterPlatform=AWS",
+	}
+
+	args := buildSetArgs(env)
+
+	// Should have: --set global.namespace=my-ns --set-string global.pattern=mcg --set-string global.clusterPlatform=AWS
+	if len(args) != 6 {
+		t.Fatalf("expected 6 args, got %d: %v", len(args), args)
+	}
+	if args[0] != "--set" || args[1] != "global.namespace=my-ns" {
+		t.Errorf("expected --set global.namespace=my-ns, got %s %s", args[0], args[1])
+	}
+	if args[2] != "--set-string" || args[3] != "global.pattern=mcg" {
+		t.Errorf("expected --set-string global.pattern=mcg, got %s %s", args[2], args[3])
+	}
+}
+
+func TestResolveSharedValueFilesIntegration(t *testing.T) {
+	td := t.TempDir()
+
+	// Create a pattern repo layout
+	writeTestFile(t, filepath.Join(td, "values-global.yaml"),
+		"global:\n  clusterPlatform: AWS\n  pattern: mcg\n")
+	writeTestFile(t, filepath.Join(td, "values-hub.yaml"),
+		"clusterGroup:\n  name: hub\n  sharedValueFiles:\n    - '/overrides/values-{{ $.Values.global.clusterPlatform }}.yaml'\n")
+
+	// Create the override file so it gets picked up
+	os.MkdirAll(filepath.Join(td, "overrides"), 0755)
+	writeTestFile(t, filepath.Join(td, "overrides", "values-AWS.yaml"),
+		"override: true\n")
+
+	env := map[string]string{
+		"PARAM_VALUE_FILES": "values-global.yaml\nvalues-hub.yaml",
+		"PARAM_HELM_SET":    "global.clusterPlatform=AWS\nglobal.pattern=mcg",
+	}
+
+	vfArgs, _ := buildValueFileArgs(env, td)
+	setArgs := buildSetArgs(env)
+
+	sharedArgs := resolveSharedValueFiles(env, td, vfArgs, setArgs)
+
+	if len(sharedArgs) != 2 {
+		t.Fatalf("expected 2 shared args (-f file), got %d: %v", len(sharedArgs), sharedArgs)
+	}
+	if sharedArgs[0] != "-f" {
+		t.Errorf("expected -f, got %s", sharedArgs[0])
+	}
+	expected := filepath.Join(td, "overrides", "values-AWS.yaml")
+	if sharedArgs[1] != expected {
+		t.Errorf("expected %s, got %s", expected, sharedArgs[1])
+	}
+}
+
+func TestResolveSharedValueFilesNoShared(t *testing.T) {
+	td := t.TempDir()
+
+	writeTestFile(t, filepath.Join(td, "values-global.yaml"),
+		"global:\n  pattern: mcg\n")
+	writeTestFile(t, filepath.Join(td, "values-hub.yaml"),
+		"clusterGroup:\n  name: hub\n")
+
+	env := map[string]string{
+		"PARAM_VALUE_FILES": "values-global.yaml\nvalues-hub.yaml",
+	}
+
+	vfArgs, _ := buildValueFileArgs(env, td)
+	setArgs := buildSetArgs(env)
+
+	sharedArgs := resolveSharedValueFiles(env, td, vfArgs, setArgs)
+
+	if len(sharedArgs) != 0 {
+		t.Errorf("expected no shared args, got %v", sharedArgs)
+	}
+}
+
+func writeTestFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}

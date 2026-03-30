@@ -12,6 +12,8 @@ import (
 )
 
 func main() {
+	checkArgs()
+
 	log.SetPrefix("CMP: ")
 	log.SetFlags(0)
 
@@ -304,9 +306,14 @@ func envDefault(env map[string]string, key, def string) string {
 	return def
 }
 
-func init() {
-	// The binary supports a "generate" subcommand for CMP compatibility
-	if len(os.Args) > 1 && os.Args[1] != "generate" {
+func checkArgs() {
+	// The binary supports a "generate" subcommand for CMP compatibility.
+	// When run without args or with "generate", proceed normally.
+	if len(os.Args) <= 1 {
+		fmt.Fprintf(os.Stderr, "Usage: %s generate\n", os.Args[0])
+		os.Exit(1)
+	}
+	if os.Args[1] != "generate" {
 		fmt.Fprintf(os.Stderr, "Usage: %s generate\n", os.Args[0])
 		os.Exit(1)
 	}
