@@ -1,5 +1,5 @@
 BINARY := vp-argocd-plugin
-IMG ?= quay.io/validatedpatterns/vp-argocd-plugin:latest
+IMG ?= quay.io/rhn_support_mbaldess/vp-argocd-plugin:latest
 
 .PHONY: help build test test-integration test-all clean docker-build docker-push
 

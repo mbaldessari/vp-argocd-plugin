@@ -169,9 +169,12 @@ func buildValueFileArgs(env map[string]string, repoRoot string) ([]string, func(
 	return args, cleanup
 }
 
-// buildSetArgs builds the --set/--set-string arguments from PARAM_HELM_SET.
+// buildSetArgs builds the --set/--set-string arguments from PARAM_HELM_SET
+// and individual env vars containing a "." in their name (e.g., global.repoURL).
 func buildSetArgs(env map[string]string) []string {
 	args := []string{"--set", "global.namespace=" + envDefault(env, "ARGOCD_APP_NAMESPACE", "default")}
+
+	// Backward compat: bulk PARAM_HELM_SET (newline-separated key=value pairs)
 	if hs := env["PARAM_HELM_SET"]; hs != "" {
 		for _, line := range strings.Split(hs, "\n") {
 			line = strings.TrimSpace(line)
@@ -181,6 +184,17 @@ func buildSetArgs(env map[string]string) []string {
 			args = append(args, "--set-string", line)
 		}
 	}
+
+	// Individual env vars: any env var with a "." in the name is a helm parameter.
+	// These come from plugin.env entries like "global.repoURL" which ArgoCD
+	// exposes as ARGOCD_ENV_global.repoURL and loadEnv() strips to global.repoURL.
+	// System env vars (HOME, PATH, etc.) never contain dots, so this is safe.
+	for key, value := range env {
+		if strings.Contains(key, ".") {
+			args = append(args, "--set-string", key+"="+value)
+		}
+	}
+
 	return args
 }
 
@@ -195,7 +209,7 @@ func resolveSharedValueFiles(env map[string]string, repoRoot string, vfArgs, set
 		}
 	}
 
-	// Build template parameters from setArgs
+	// Build template parameters from setArgs and individual env vars
 	templateParams := make(map[string]string)
 	for i := 0; i < len(setArgs); i += 2 {
 		if i+1 < len(setArgs) {
@@ -205,6 +219,12 @@ func resolveSharedValueFiles(env map[string]string, repoRoot string, vfArgs, set
 			if ok {
 				templateParams[k] = v
 			}
+		}
+	}
+	// Also include individual env vars (dot-containing keys)
+	for key, value := range env {
+		if strings.Contains(key, ".") {
+			templateParams[key] = value
 		}
 	}
 

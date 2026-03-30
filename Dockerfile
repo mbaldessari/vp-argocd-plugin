@@ -9,7 +9,8 @@ RUN CGO_ENABLED=0 GOOS=linux go build -buildvcs=false -o /workspace/bin/vp-argoc
 
 FROM registry.access.redhat.com/ubi9/ubi-minimal:latest
 
-RUN microdnf install -y git helm && microdnf clean all
+RUN microdnf install -y git tar gzip && microdnf clean all && \
+    curl -fsSL https://get.helm.sh/helm-v3.18.6-linux-amd64.tar.gz | tar xz -C /usr/local/bin --strip-components=1 linux-amd64/helm
 
 COPY --from=builder /workspace/bin/vp-argocd-plugin /usr/local/bin/vp-argocd-plugin
 COPY plugin.yaml /home/argocd/cmp-server/config/plugin.yaml
