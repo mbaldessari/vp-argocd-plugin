@@ -72,7 +72,7 @@ require (
 	sigs.k8s.io/yaml v1.6.0 // indirect
 )
 
-replace github.com/hybrid-cloud-patterns/patterns-operator => ../patterns-operator
+replace github.com/hybrid-cloud-patterns/patterns-operator => github.com/mbaldessari/patterns-operator v0.0.0-20260330111125-d7f5549aab63
 
 replace (
 	k8s.io/api => k8s.io/api v0.33.4
