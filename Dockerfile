@@ -5,7 +5,10 @@ USER root
 WORKDIR /workspace
 COPY . .
 
-RUN CGO_ENABLED=0 GOOS=linux go build -buildvcs=false -o /workspace/bin/vp-argocd-plugin ./cmd/generate/
+ARG GIT_COMMIT=unknown
+RUN CGO_ENABLED=0 GOOS=linux go build -buildvcs=false \
+    -ldflags "-X main.gitCommit=${GIT_COMMIT}" \
+    -o /workspace/bin/vp-argocd-plugin ./cmd/generate/
 
 FROM registry.access.redhat.com/ubi9/ubi-minimal:latest
 

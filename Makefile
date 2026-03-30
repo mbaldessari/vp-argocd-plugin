@@ -1,5 +1,7 @@
 BINARY := vp-argocd-plugin
 IMG ?= quay.io/rhn_support_mbaldess/vp-argocd-plugin:latest
+GIT_COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
+LDFLAGS := -X main.gitCommit=$(GIT_COMMIT)
 
 .PHONY: help build test test-integration test-all clean docker-build docker-push
 
@@ -9,7 +11,7 @@ help: ## Display this help.
 ##@ Build
 
 build: ## Build the plugin binary.
-	CGO_ENABLED=0 go build -o $(BINARY) ./cmd/generate/
+	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/generate/
 
 clean: ## Remove the built binary.
 	rm -f $(BINARY)
@@ -27,7 +29,7 @@ test: test-unit test-integration ## Run unit and integration tests.
 ##@ Container
 
 docker-build: ## Build the container image.
-	podman build -t $(IMG) .
+	podman build --build-arg GIT_COMMIT=$(GIT_COMMIT) -t $(IMG) .
 
 docker-push: docker-build ## Build and push the container image.
 	podman push $(IMG)
