@@ -16,14 +16,13 @@ clean: ## Remove the built binary.
 
 ##@ Test
 
-test: ## Run unit tests.
+test-unit: ## Run unit tests.
 	go test ./...
 
 test-integration: ## Run integration tests (requires helm).
 	go test -tags=integration -count=1 -v ./cmd/generate/
 
-test-all: ## Run unit and integration tests.
-	go test -tags=integration -count=1 ./...
+test: test-unit test-integration ## Run unit and integration tests.
 
 ##@ Container
 
