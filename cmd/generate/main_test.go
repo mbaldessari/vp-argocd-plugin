@@ -44,9 +44,11 @@ func TestBuildValueFileArgs(t *testing.T) {
 }
 
 func TestBuildSetArgs(t *testing.T) {
+	// ArgoCD exposes plugin.env keys with dots as separate entries (e.g. ARGOCD_ENV_global.pattern).
 	env := map[string]string{
-		"ARGOCD_APP_NAMESPACE": "my-ns",
-		"PARAM_HELM_SET":       "global.pattern=mcg\nglobal.clusterPlatform=AWS",
+		"ARGOCD_APP_NAMESPACE":   "my-ns",
+		"global.pattern":         "mcg",
+		"global.clusterPlatform":   "AWS",
 	}
 
 	args := buildSetArgs(env)
@@ -58,8 +60,18 @@ func TestBuildSetArgs(t *testing.T) {
 	if args[0] != "--set" || args[1] != "global.namespace=my-ns" {
 		t.Errorf("expected --set global.namespace=my-ns, got %s %s", args[0], args[1])
 	}
-	if args[2] != "--set-string" || args[3] != "global.pattern=mcg" {
-		t.Errorf("expected --set-string global.pattern=mcg, got %s %s", args[2], args[3])
+	// buildSetArgs iterates env map in random order.
+	for _, want := range []string{"global.pattern=mcg", "global.clusterPlatform=AWS"} {
+		found := false
+		for i := 0; i < len(args)-1; i++ {
+			if args[i] == "--set-string" && args[i+1] == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("missing --set-string %q in %v", want, args)
+		}
 	}
 }
 
@@ -78,14 +90,14 @@ func TestResolveSharedValueFilesIntegration(t *testing.T) {
 		"override: true\n")
 
 	env := map[string]string{
-		"PARAM_VALUE_FILES": "values-global.yaml\nvalues-hub.yaml",
-		"PARAM_HELM_SET":    "global.clusterPlatform=AWS\nglobal.pattern=mcg",
+		"PARAM_VALUE_FILES":      "values-global.yaml\nvalues-hub.yaml",
+		"global.clusterPlatform": "AWS",
+		"global.pattern":         "mcg",
 	}
 
 	vfArgs, _ := buildValueFileArgs(env, td)
-	setArgs := buildSetArgs(env)
 
-	sharedArgs := resolveSharedValueFiles(env, td, vfArgs, setArgs)
+	sharedArgs := resolveSharedValueFiles(env, td, vfArgs)
 
 	if len(sharedArgs) != 2 {
 		t.Fatalf("expected 2 shared args (-f file), got %d: %v", len(sharedArgs), sharedArgs)
@@ -112,9 +124,8 @@ func TestResolveSharedValueFilesNoShared(t *testing.T) {
 	}
 
 	vfArgs, _ := buildValueFileArgs(env, td)
-	setArgs := buildSetArgs(env)
 
-	sharedArgs := resolveSharedValueFiles(env, td, vfArgs, setArgs)
+	sharedArgs := resolveSharedValueFiles(env, td, vfArgs)
 
 	if len(sharedArgs) != 0 {
 		t.Errorf("expected no shared args, got %v", sharedArgs)
