@@ -131,6 +131,9 @@ func pullChartFromRepo(env map[string]string, repoURL string) (string, func()) {
 	return filepath.Join(dir, chartName), cleanup
 }
 
+// cloneChartFromGit shallow-fetches one ref from PARAM_CHART_GIT_URL.
+// PARAM_CHART_GIT_REVISION should be a branch name, tag name, or commit SHA.
+// For an ambiguous tag name, use refs/tags/<name> if fetch fails.
 func cloneChartFromGit(env map[string]string, gitURL string) (string, func()) {
 	rev := env["PARAM_CHART_GIT_REVISION"]
 	if rev == "" {
