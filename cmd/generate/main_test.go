@@ -60,18 +60,11 @@ func TestBuildSetArgs(t *testing.T) {
 	if args[0] != "--set" || args[1] != "global.namespace=my-ns" {
 		t.Errorf("expected --set global.namespace=my-ns, got %s %s", args[0], args[1])
 	}
-	// buildSetArgs iterates env map in random order.
-	for _, want := range []string{"global.pattern=mcg", "global.clusterPlatform=AWS"} {
-		found := false
-		for i := 0; i < len(args)-1; i++ {
-			if args[i] == "--set-string" && args[i+1] == want {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("missing --set-string %q in %v", want, args)
-		}
+	if args[2] != "--set-string" || args[3] != "global.clusterPlatform=AWS" {
+		t.Errorf("expected --set-string global.clusterPlatform=AWS, got %s %s", args[2], args[3])
+	}
+	if args[4] != "--set-string" || args[5] != "global.pattern=mcg" {
+		t.Errorf("expected --set-string global.pattern=mcg, got %s %s", args[4], args[5])
 	}
 }
 
@@ -89,17 +82,11 @@ func TestBuildSetArgsParamHelmSet(t *testing.T) {
 	if args[0] != "--set" || args[1] != "global.namespace=my-ns" {
 		t.Errorf("expected --set global.namespace=my-ns, got %s %s", args[0], args[1])
 	}
-	for _, want := range []string{"global.pattern=mcg", "global.clusterPlatform=AWS"} {
-		found := false
-		for i := 0; i < len(args)-1; i++ {
-			if args[i] == "--set-string" && args[i+1] == want {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("missing --set-string %q in %v", want, args)
-		}
+	if args[2] != "--set-string" || args[3] != "global.clusterPlatform=AWS" {
+		t.Errorf("expected --set-string global.clusterPlatform=AWS, got %s %s", args[2], args[3])
+	}
+	if args[4] != "--set-string" || args[5] != "global.pattern=mcg" {
+		t.Errorf("expected --set-string global.pattern=mcg, got %s %s", args[4], args[5])
 	}
 }
 

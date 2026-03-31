@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/hybrid-cloud-patterns/patterns-operator/pkg/values"
@@ -223,8 +224,13 @@ func buildSetArgs(env map[string]string) []string {
 	args := []string{"--set", "global.namespace=" + envDefault(env, "ARGOCD_APP_NAMESPACE", "default")}
 
 	merged := helmSetFromEnv(env)
-	for k, v := range merged {
-		args = append(args, "--set-string", k+"="+v)
+	keys := make([]string, 0, len(merged))
+	for k := range merged {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		args = append(args, "--set-string", k+"="+merged[k])
 	}
 
 	return args
