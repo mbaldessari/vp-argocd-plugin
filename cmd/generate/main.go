@@ -107,12 +107,12 @@ func pullChartFromRepo(env map[string]string, repoURL string) (string, func()) {
 	cleanup := func() { os.RemoveAll(dir) }
 
 	if strings.HasPrefix(repoURL, "oci://") {
-		runCmd("helm", "pull", repoURL+"/"+chartName,
+		runCmdFatal("helm", "pull", repoURL+"/"+chartName,
 			"--version", chartVersion, "--untar", "-d", dir)
 	} else {
-		runCmd("helm", "repo", "add", "_vp", repoURL)
-		runCmd("helm", "repo", "update", "_vp")
-		runCmd("helm", "pull", "_vp/"+chartName,
+		runCmdFatal("helm", "repo", "add", "_vp", repoURL)
+		runCmdFatal("helm", "repo", "update", "_vp")
+		runCmdFatal("helm", "pull", "_vp/"+chartName,
 			"--version", chartVersion, "--untar", "-d", dir)
 	}
 	return filepath.Join(dir, chartName), cleanup
@@ -131,10 +131,10 @@ func cloneChartFromGit(env map[string]string, gitURL string) (string, func()) {
 	cleanup := func() { os.RemoveAll(dir) }
 
 	repoDir := filepath.Join(dir, "repo")
-	runCmd("git", "init", repoDir)
-	runCmd("git", "-C", repoDir, "remote", "add", "origin", gitURL)
-	runCmd("git", "-C", repoDir, "fetch", "--depth", "1", "origin", rev)
-	runCmd("git", "-C", repoDir, "checkout", "FETCH_HEAD")
+	runCmdFatal("git", "init", repoDir)
+	runCmdFatal("git", "-C", repoDir, "remote", "add", "origin", gitURL)
+	runCmdFatal("git", "-C", repoDir, "fetch", "--depth", "1", "origin", rev)
+	runCmdFatal("git", "-C", repoDir, "checkout", "FETCH_HEAD")
 
 	return repoDir, cleanup
 }
@@ -285,11 +285,11 @@ func runHelmTemplate(chartPath string, env map[string]string, vfArgs, setArgs, s
 	}
 }
 
-func runCmd(name string, args ...string) {
+func runCmdFatal(name string, args ...string) {
 	cmd := exec.Command(name, args...)
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
-		log.Printf("%s %s: %v (non-fatal)", name, strings.Join(args, " "), err)
+		log.Fatalf("%s %s: %v", name, strings.Join(args, " "), err)
 	}
 }
 
