@@ -186,18 +186,45 @@ func buildValueFileArgs(env map[string]string, repoRoot string) ([]string, func(
 	return args, cleanup
 }
 
-// buildSetArgs builds the --set/--set-string arguments from individual env vars
-// containing a "." in their name (e.g., global.repoURL).
-// These come from plugin.env entries like "global.repoURL" which ArgoCD
-// exposes as ARGOCD_ENV_global.repoURL and loadEnv() strips to global.repoURL.
-// System env vars (HOME, PATH, etc.) never contain dots, so this is safe.
+// helmSetFromEnv returns flat key=value pairs for Helm --set-string from:
+// - PARAM_HELM_SET (newline-separated key=value lines), and
+// - env keys containing "." (Argo CD plugin.env); dot keys override PARAM_HELM_SET.
+func helmSetFromEnv(env map[string]string) map[string]string {
+	merged := make(map[string]string)
+	if raw := strings.TrimSpace(env["PARAM_HELM_SET"]); raw != "" {
+		for _, line := range strings.Split(raw, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			k, v, ok := strings.Cut(line, "=")
+			if !ok {
+				continue
+			}
+			k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+			if k == "" {
+				continue
+			}
+			merged[k] = v
+		}
+	}
+	for k, v := range env {
+		if strings.Contains(k, ".") {
+			merged[k] = v
+		}
+	}
+	return merged
+}
+
+// buildSetArgs builds the --set/--set-string arguments from PARAM_HELM_SET and
+// from env keys containing a "." (e.g., global.repoURL from plugin.env).
+// System env vars (HOME, PATH, etc.) never contain dots, so the dot scan is safe.
 func buildSetArgs(env map[string]string) []string {
 	args := []string{"--set", "global.namespace=" + envDefault(env, "ARGOCD_APP_NAMESPACE", "default")}
 
-	for key, value := range env {
-		if strings.Contains(key, ".") {
-			args = append(args, "--set-string", key+"="+value)
-		}
+	merged := helmSetFromEnv(env)
+	for k, v := range merged {
+		args = append(args, "--set-string", k+"="+v)
 	}
 
 	return args
@@ -214,13 +241,7 @@ func resolveSharedValueFiles(env map[string]string, repoRoot string, vfArgs []st
 		}
 	}
 
-	// Build template parameters from individual env vars (dot-containing keys)
-	templateParams := make(map[string]string)
-	for key, value := range env {
-		if strings.Contains(key, ".") {
-			templateParams[key] = value
-		}
-	}
+	templateParams := helmSetFromEnv(env)
 
 	// Merge the value files to extract sharedValueFiles
 	helmValues, err := values.MergeHelmValues(valueFiles...)

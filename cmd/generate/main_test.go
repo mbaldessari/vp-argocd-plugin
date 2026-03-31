@@ -75,6 +75,34 @@ func TestBuildSetArgs(t *testing.T) {
 	}
 }
 
+func TestBuildSetArgsParamHelmSet(t *testing.T) {
+	env := map[string]string{
+		"ARGOCD_APP_NAMESPACE": "my-ns",
+		"PARAM_HELM_SET":       "global.pattern=mcg\nglobal.clusterPlatform=AWS",
+	}
+
+	args := buildSetArgs(env)
+
+	if len(args) != 6 {
+		t.Fatalf("expected 6 args, got %d: %v", len(args), args)
+	}
+	if args[0] != "--set" || args[1] != "global.namespace=my-ns" {
+		t.Errorf("expected --set global.namespace=my-ns, got %s %s", args[0], args[1])
+	}
+	for _, want := range []string{"global.pattern=mcg", "global.clusterPlatform=AWS"} {
+		found := false
+		for i := 0; i < len(args)-1; i++ {
+			if args[i] == "--set-string" && args[i+1] == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("missing --set-string %q in %v", want, args)
+		}
+	}
+}
+
 func TestResolveSharedValueFilesIntegration(t *testing.T) {
 	td := t.TempDir()
 
