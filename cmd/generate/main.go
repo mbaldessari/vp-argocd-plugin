@@ -96,6 +96,17 @@ func resolveChartPath(env map[string]string) (string, func()) {
 	return mustGetwd(), nil
 }
 
+// helmRepoAlias returns a unique helm repo name derived from the temp directory
+// so concurrent CMP runs do not collide on a fixed name.
+func helmRepoAlias(dir string) string {
+	base := filepath.Base(dir)
+	suffix := strings.TrimPrefix(base, "cmp-chart-")
+	if suffix == base {
+		suffix = strings.TrimPrefix(base, "cmp-chart-git-")
+	}
+	return "_vp_" + suffix
+}
+
 func pullChartFromRepo(env map[string]string, repoURL string) (string, func()) {
 	chartName := requireEnv(env, "PARAM_CHART_NAME")
 	chartVersion := requireEnv(env, "PARAM_CHART_VERSION")
@@ -110,9 +121,10 @@ func pullChartFromRepo(env map[string]string, repoURL string) (string, func()) {
 		runCmdFatal("helm", "pull", repoURL+"/"+chartName,
 			"--version", chartVersion, "--untar", "-d", dir)
 	} else {
-		runCmdFatal("helm", "repo", "add", "_vp", repoURL)
-		runCmdFatal("helm", "repo", "update", "_vp")
-		runCmdFatal("helm", "pull", "_vp/"+chartName,
+		repoAlias := helmRepoAlias(dir)
+		runCmdFatal("helm", "repo", "add", repoAlias, repoURL)
+		runCmdFatal("helm", "repo", "update", repoAlias)
+		runCmdFatal("helm", "pull", repoAlias+"/"+chartName,
 			"--version", chartVersion, "--untar", "-d", dir)
 	}
 	return filepath.Join(dir, chartName), cleanup
