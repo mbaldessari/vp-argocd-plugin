@@ -116,7 +116,7 @@ func pullChartFromRepo(env map[string]string, repoURL string) (string, func()) {
 	if err != nil {
 		log.Fatalf("mktemp: %v", err)
 	}
-	cleanup := func() { os.RemoveAll(dir) }
+	cleanup := func() { _ = os.RemoveAll(dir) }
 
 	if strings.HasPrefix(repoURL, "oci://") {
 		runCmdFatal("helm", "pull", repoURL+"/"+chartName,
@@ -144,7 +144,7 @@ func cloneChartFromGit(env map[string]string, gitURL string) (string, func()) {
 	if err != nil {
 		log.Fatalf("mktemp: %v", err)
 	}
-	cleanup := func() { os.RemoveAll(dir) }
+	cleanup := func() { _ = os.RemoveAll(dir) }
 
 	repoDir := filepath.Join(dir, "repo")
 	runCmdFatal("git", "init", repoDir)
@@ -182,9 +182,9 @@ func buildValueFileArgs(env map[string]string, repoRoot string) ([]string, func(
 		if _, err := f.WriteString(inline); err != nil {
 			log.Fatalf("write inline: %v", err)
 		}
-		f.Close()
+		_ = f.Close()
 		args = append(args, "-f", f.Name())
-		cleanup = func() { os.Remove(f.Name()) }
+		cleanup = func() { _ = os.Remove(f.Name()) }
 	}
 
 	return args, cleanup
