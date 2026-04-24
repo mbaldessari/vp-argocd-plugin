@@ -18,7 +18,7 @@ var gitCommit = "unknown"
 func main() {
 	checkArgs()
 
-	log.SetPrefix("CMP: ")
+	log.SetPrefix("VP_CMP: ")
 	log.SetFlags(0)
 
 	log.Printf("vp-argocd-plugin commit=%s", gitCommit)
