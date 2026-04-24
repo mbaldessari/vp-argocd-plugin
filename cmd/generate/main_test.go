@@ -68,28 +68,6 @@ func TestBuildSetArgs(t *testing.T) {
 	}
 }
 
-func TestBuildSetArgsParamHelmSet(t *testing.T) {
-	env := map[string]string{
-		"ARGOCD_APP_NAMESPACE": "my-ns",
-		"PARAM_HELM_SET":       "global.pattern=mcg\nglobal.clusterPlatform=AWS",
-	}
-
-	args := buildSetArgs(env)
-
-	if len(args) != 6 {
-		t.Fatalf("expected 6 args, got %d: %v", len(args), args)
-	}
-	if args[0] != "--set" || args[1] != "global.namespace=my-ns" {
-		t.Errorf("expected --set global.namespace=my-ns, got %s %s", args[0], args[1])
-	}
-	if args[2] != "--set-string" || args[3] != "global.clusterPlatform=AWS" {
-		t.Errorf("expected --set-string global.clusterPlatform=AWS, got %s %s", args[2], args[3])
-	}
-	if args[4] != "--set-string" || args[5] != "global.pattern=mcg" {
-		t.Errorf("expected --set-string global.pattern=mcg, got %s %s", args[4], args[5])
-	}
-}
-
 func TestResolveSharedValueFilesIntegration(t *testing.T) {
 	td := t.TempDir()
 
@@ -236,32 +214,22 @@ func TestBuildValueFileArgsWhitespaceAndLeadingSlash(t *testing.T) {
 	}
 }
 
-func TestHelmSetFromEnvEdgeCases(t *testing.T) {
+func TestHelmSetFromEnvDotKeys(t *testing.T) {
 	env := map[string]string{
-		"PARAM_HELM_SET": "  \n  =nokey\n  keyonly\n  valid.key = spaced_value  \n",
+		"global.pattern":       "mcg",
+		"global.clusterPlatform": "AWS",
+		"PLAIN_KEY":             "ignored",
 	}
 	got := helmSetFromEnv(env)
 
-	if _, ok := got[""]; ok {
-		t.Error("should not have empty key")
+	if len(got) != 2 {
+		t.Fatalf("expected 2 entries, got %d: %v", len(got), got)
 	}
-	if v, ok := got["valid.key"]; !ok || v != "spaced_value" {
-		t.Errorf("expected valid.key=spaced_value, got %q (ok=%v)", v, ok)
+	if got["global.pattern"] != "mcg" {
+		t.Errorf("expected global.pattern=mcg, got %q", got["global.pattern"])
 	}
-	if len(got) != 1 {
-		t.Errorf("expected 1 entry, got %d: %v", len(got), got)
-	}
-}
-
-func TestHelmSetFromEnvDotKeyOverridesParam(t *testing.T) {
-	env := map[string]string{
-		"PARAM_HELM_SET":   "global.pattern=from_param",
-		"global.pattern":   "from_dotkey",
-	}
-	got := helmSetFromEnv(env)
-
-	if got["global.pattern"] != "from_dotkey" {
-		t.Errorf("dot key should override PARAM_HELM_SET, got %q", got["global.pattern"])
+	if got["global.clusterPlatform"] != "AWS" {
+		t.Errorf("expected global.clusterPlatform=AWS, got %q", got["global.clusterPlatform"])
 	}
 }
 

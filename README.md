@@ -26,12 +26,10 @@ ArgoCD invokes /usr/local/bin/vp-argocd-plugin generate. The plugin then:
 - Neither: uses the local working directory (single-source pattern repo)
 
 1. Builds -f arguments from PARAM_VALUE_FILES (newline-separated paths, resolved relative to the git repo root, missing files silently skipped) and PARAM_INLINE_VALUES (raw YAML written to a temp file).
-1. Builds --set-string arguments from two sources merged together:
-
-- PARAM_HELM_SET (newline-separated key=value lines)
-- Any environment variable whose key contains a . (ArgoCD plugin.env entries like global.repoURL)
-- Also always sets global.namespace from ARGOCD_APP_NAMESPACE
-- Keys are sorted for deterministic output.
+1. Builds --set-string arguments from environment variables whose key contains a
+   . (ArgoCD plugin.env entries like global.repoURL). Also always sets
+   global.namespace from ARGOCD_APP_NAMESPACE. Keys are sorted for deterministic
+   output.
 
 1. Resolves sharedValueFiles (the core feature):
 
@@ -64,4 +62,3 @@ ArgoCD invokes /usr/local/bin/vp-argocd-plugin generate. The plugin then:
 | PARAM_CHART_GIT_REVISION | Git ref — branch, tag, or SHA (default: main) |
 | PARAM_VALUE_FILES | Newline-separated value file paths |
 | PARAM_INLINE_VALUES | Raw YAML passed as an inline values file |
-| PARAM_HELM_SET | Newline-separated key=value for --set-string |

@@ -190,28 +190,11 @@ func buildValueFileArgs(env map[string]string, repoRoot string) ([]string, func(
 	return args, cleanup
 }
 
-// helmSetFromEnv returns flat key=value pairs for Helm --set-string from:
-// - PARAM_HELM_SET (newline-separated key=value lines), and
-// - env keys containing "." (Argo CD plugin.env); dot keys override PARAM_HELM_SET.
+// helmSetFromEnv returns flat key=value pairs for Helm --set-string from
+// env keys containing "." (Argo CD plugin.env entries like global.repoURL).
+// System env vars (HOME, PATH, etc.) never contain dots, so the scan is safe.
 func helmSetFromEnv(env map[string]string) map[string]string {
 	merged := make(map[string]string)
-	if raw := strings.TrimSpace(env["PARAM_HELM_SET"]); raw != "" {
-		for _, line := range strings.Split(raw, "\n") {
-			line = strings.TrimSpace(line)
-			if line == "" {
-				continue
-			}
-			k, v, ok := strings.Cut(line, "=")
-			if !ok {
-				continue
-			}
-			k, v = strings.TrimSpace(k), strings.TrimSpace(v)
-			if k == "" {
-				continue
-			}
-			merged[k] = v
-		}
-	}
 	for k, v := range env {
 		if strings.Contains(k, ".") {
 			merged[k] = v
@@ -220,9 +203,8 @@ func helmSetFromEnv(env map[string]string) map[string]string {
 	return merged
 }
 
-// buildSetArgs builds the --set/--set-string arguments from PARAM_HELM_SET and
-// from env keys containing a "." (e.g., global.repoURL from plugin.env).
-// System env vars (HOME, PATH, etc.) never contain dots, so the dot scan is safe.
+// buildSetArgs builds the --set/--set-string arguments from env keys
+// containing a "." (e.g., global.repoURL from plugin.env).
 func buildSetArgs(env map[string]string) []string {
 	args := []string{"--set", "global.namespace=" + envDefault(env, "ARGOCD_APP_NAMESPACE", "default")}
 

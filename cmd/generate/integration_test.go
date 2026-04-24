@@ -171,7 +171,10 @@ func TestIntegrationSingleSource(t *testing.T) {
 	cmd.Dir = chartDir // CMP runs from the chart directory
 	cmd.Env = append(os.Environ(),
 		"ARGOCD_ENV_PARAM_VALUE_FILES=values-global.yaml\nvalues-hub.yaml",
-		"ARGOCD_ENV_PARAM_HELM_SET=global.clusterPlatform=AWS\nglobal.clusterVersion=4.14\nclusterGroup.name=hub\nglobal.pattern=integration-test",
+		"ARGOCD_ENV_global.clusterPlatform=AWS",
+		"ARGOCD_ENV_global.clusterVersion=4.14",
+		"ARGOCD_ENV_clusterGroup.name=hub",
+		"ARGOCD_ENV_global.pattern=integration-test",
 		"ARGOCD_APP_NAME=test-app",
 		"ARGOCD_APP_NAMESPACE=test-ns",
 		// Set HOME to tmp so helm doesn't use the real home
@@ -243,7 +246,7 @@ data:
 	cmd.Dir = chartDir
 	cmd.Env = append(os.Environ(),
 		"ARGOCD_ENV_PARAM_VALUE_FILES=values-global.yaml\nvalues-hub.yaml",
-		"ARGOCD_ENV_PARAM_HELM_SET=global.pattern=no-shared",
+		"ARGOCD_ENV_global.pattern=no-shared",
 		"ARGOCD_APP_NAME=simple-app",
 		"ARGOCD_APP_NAMESPACE=default",
 		"HOME="+t.TempDir(),
@@ -342,7 +345,10 @@ clusterGroup:
 	cmd.Dir = chartDir
 	cmd.Env = append(os.Environ(),
 		"ARGOCD_ENV_PARAM_VALUE_FILES=values-global.yaml\nvalues-hub.yaml",
-		"ARGOCD_ENV_PARAM_HELM_SET=global.clusterPlatform=AWS\nglobal.clusterVersion=4.14\nclusterGroup.name=hub\nglobal.pattern=integration-test",
+		"ARGOCD_ENV_global.clusterPlatform=AWS",
+		"ARGOCD_ENV_global.clusterVersion=4.14",
+		"ARGOCD_ENV_clusterGroup.name=hub",
+		"ARGOCD_ENV_global.pattern=integration-test",
 		"ARGOCD_APP_NAME=test-app",
 		"ARGOCD_APP_NAMESPACE=test-ns",
 		"HOME="+t.TempDir(),
