@@ -100,7 +100,9 @@ func TestResolveSharedValueFilesIntegration(t *testing.T) {
 		"clusterGroup:\n  name: hub\n  sharedValueFiles:\n    - '/overrides/values-{{ $.Values.global.clusterPlatform }}.yaml'\n")
 
 	// Create the override file so it gets picked up
-	os.MkdirAll(filepath.Join(td, "overrides"), 0755)
+	if err := os.MkdirAll(filepath.Join(td, "overrides"), 0755); err != nil {
+		t.Fatalf("mkdir overrides: %v", err)
+	}
 	writeTestFile(t, filepath.Join(td, "overrides", "values-AWS.yaml"),
 		"override: true\n")
 
