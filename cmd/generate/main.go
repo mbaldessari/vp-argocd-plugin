@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/hybrid-cloud-patterns/patterns-operator/pkg/values"
 )
+
+const defaultGitCredentialsDir = "/var/run/vp-git-credentials"
 
 // Set via -ldflags at build time.
 var gitCommit = "unknown"
@@ -144,15 +147,125 @@ func cloneChartFromGit(env map[string]string, gitURL string) (string, func()) {
 	if err != nil {
 		log.Fatalf("mktemp: %v", err)
 	}
-	cleanup := func() { _ = os.RemoveAll(dir) }
+
+	gitEnv, authCleanup := configureGitAuth(env, gitURL)
+
+	cleanup := func() {
+		if authCleanup != nil {
+			authCleanup()
+		}
+		_ = os.RemoveAll(dir)
+	}
 
 	repoDir := filepath.Join(dir, "repo")
-	runCmdFatal("git", "init", repoDir)
-	runCmdFatal("git", "-C", repoDir, "remote", "add", "origin", gitURL)
-	runCmdFatal("git", "-C", repoDir, "fetch", "--depth", "1", "origin", rev)
-	runCmdFatal("git", "-C", repoDir, "checkout", "FETCH_HEAD")
+	runCmdFatalWithEnv(gitEnv, "git", "init", repoDir)
+	runCmdFatalWithEnv(gitEnv, "git", "-C", repoDir, "remote", "add", "origin", gitURL)
+	runCmdFatalWithEnv(gitEnv, "git", "-C", repoDir, "fetch", "--depth", "1", "origin", rev)
+	runCmdFatalWithEnv(gitEnv, "git", "-C", repoDir, "checkout", "FETCH_HEAD")
 
 	return repoDir, cleanup
+}
+
+// configureGitAuth reads credentials from the mounted secret directory and
+// returns extra environment variables for git commands and a cleanup function.
+func configureGitAuth(env map[string]string, gitURL string) ([]string, func()) {
+	credDir := env["PARAM_GIT_CREDENTIALS_PATH"]
+	if credDir == "" {
+		credDir = defaultGitCredentialsDir
+	}
+
+	if _, err := os.Stat(credDir); err != nil {
+		return nil, nil
+	}
+
+	// SSH key auth
+	if sshKey, err := os.ReadFile(filepath.Join(credDir, "sshPrivateKey")); err == nil {
+		return configureSSHAuth(sshKey)
+	}
+
+	// Username + password (token) auth
+	userBytes, userErr := os.ReadFile(filepath.Join(credDir, "username"))
+	passBytes, passErr := os.ReadFile(filepath.Join(credDir, "password"))
+	if userErr == nil && passErr == nil {
+		return configureNetrcAuth(gitURL, strings.TrimSpace(string(userBytes)), strings.TrimSpace(string(passBytes)))
+	}
+
+	// GitHub App — not yet supported
+	if _, err := os.ReadFile(filepath.Join(credDir, "githubAppPrivateKey")); err == nil {
+		log.Printf("WARNING: GitHub App credentials detected but not yet supported for chart git clone")
+	}
+
+	return nil, nil
+}
+
+func configureSSHAuth(sshKey []byte) ([]string, func()) {
+	f, err := os.CreateTemp("", "cmp-ssh-key-*")
+	if err != nil {
+		log.Printf("WARNING: could not create temp SSH key file: %v", err)
+		return nil, nil
+	}
+	if _, err := f.Write(sshKey); err != nil {
+		log.Printf("WARNING: could not write SSH key: %v", err)
+		_ = f.Close()
+		return nil, nil
+	}
+	_ = f.Close()
+	if err := os.Chmod(f.Name(), 0600); err != nil {
+		log.Printf("WARNING: could not chmod SSH key: %v", err)
+		return nil, nil
+	}
+
+	sshCmd := fmt.Sprintf("ssh -i %s -o StrictHostKeyChecking=no", f.Name())
+	log.Printf("configured SSH auth for git clone")
+	return []string{"GIT_SSH_COMMAND=" + sshCmd}, func() { _ = os.Remove(f.Name()) }
+}
+
+func configureNetrcAuth(gitURL, username, password string) ([]string, func()) {
+	host := extractHost(gitURL)
+	if host == "" {
+		log.Printf("WARNING: could not extract host from %q for .netrc", gitURL)
+		return nil, nil
+	}
+
+	f, err := os.CreateTemp("", "cmp-netrc-*")
+	if err != nil {
+		log.Printf("WARNING: could not create temp .netrc file: %v", err)
+		return nil, nil
+	}
+	content := fmt.Sprintf("machine %s login %s password %s\n", host, username, password)
+	if _, err := f.WriteString(content); err != nil {
+		log.Printf("WARNING: could not write .netrc: %v", err)
+		_ = f.Close()
+		return nil, nil
+	}
+	_ = f.Close()
+	if err := os.Chmod(f.Name(), 0600); err != nil {
+		log.Printf("WARNING: could not chmod .netrc: %v", err)
+		return nil, nil
+	}
+
+	log.Printf("configured HTTP auth for git clone (host=%s)", host)
+	netrcEnv := "NETRC=" + f.Name()
+	return []string{netrcEnv}, func() { _ = os.Remove(f.Name()) }
+}
+
+func extractHost(gitURL string) string {
+	// Handle SCP-style URLs: git@github.com:org/repo.git
+	if strings.Contains(gitURL, "://") {
+		u, err := url.Parse(gitURL)
+		if err != nil {
+			return ""
+		}
+		return u.Hostname()
+	}
+	// SCP-style: user@host:path
+	if at := strings.Index(gitURL, "@"); at >= 0 {
+		rest := gitURL[at+1:]
+		if colon := strings.Index(rest, ":"); colon >= 0 {
+			return rest[:colon]
+		}
+	}
+	return ""
 }
 
 // buildValueFileArgs builds the -f arguments for helm from PARAM_VALUE_FILES.
@@ -310,8 +423,15 @@ func runHelmTemplate(chartPath string, env map[string]string, vfArgs, setArgs, s
 }
 
 func runCmdFatal(name string, args ...string) {
+	runCmdFatalWithEnv(nil, name, args...)
+}
+
+func runCmdFatalWithEnv(extraEnv []string, name string, args ...string) {
 	cmd := exec.Command(name, args...)
 	cmd.Stderr = os.Stderr
+	if len(extraEnv) > 0 {
+		cmd.Env = append(os.Environ(), extraEnv...)
+	}
 	if err := cmd.Run(); err != nil {
 		log.Fatalf("%s %s: %v", name, strings.Join(args, " "), err)
 	}

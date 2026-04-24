@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -280,6 +281,124 @@ func TestResolveSharedValueFilesMissingResolved(t *testing.T) {
 	sharedArgs := resolveSharedValueFiles(env, td, vfArgs)
 	if len(sharedArgs) != 0 {
 		t.Errorf("expected no shared args for missing file, got %v", sharedArgs)
+	}
+}
+
+func TestExtractHost(t *testing.T) {
+	tests := []struct {
+		url  string
+		want string
+	}{
+		{"https://github.com/org/repo.git", "github.com"},
+		{"https://gitlab.example.com:8443/org/repo.git", "gitlab.example.com"},
+		{"http://github.com/org/repo", "github.com"},
+		{"git@github.com:org/repo.git", "github.com"},
+		{"git@gitlab.example.com:org/repo.git", "gitlab.example.com"},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		got := extractHost(tt.url)
+		if got != tt.want {
+			t.Errorf("extractHost(%q) = %q, want %q", tt.url, got, tt.want)
+		}
+	}
+}
+
+func TestConfigureGitAuthNoCreds(t *testing.T) {
+	credDir := filepath.Join(t.TempDir(), "nonexistent")
+	env := map[string]string{"PARAM_GIT_CREDENTIALS_PATH": credDir}
+
+	gitEnv, cleanup := configureGitAuth(env, "https://github.com/org/repo")
+	if gitEnv != nil {
+		t.Errorf("expected nil gitEnv, got %v", gitEnv)
+	}
+	if cleanup != nil {
+		t.Error("expected nil cleanup")
+	}
+}
+
+func TestConfigureGitAuthPassword(t *testing.T) {
+	credDir := t.TempDir()
+	writeTestFile(t, filepath.Join(credDir, "username"), "myuser")
+	writeTestFile(t, filepath.Join(credDir, "password"), "mytoken")
+
+	env := map[string]string{"PARAM_GIT_CREDENTIALS_PATH": credDir}
+	gitEnv, cleanup := configureGitAuth(env, "https://github.com/org/repo")
+	if cleanup != nil {
+		defer cleanup()
+	}
+
+	if len(gitEnv) != 1 {
+		t.Fatalf("expected 1 env var, got %d: %v", len(gitEnv), gitEnv)
+	}
+	if !strings.HasPrefix(gitEnv[0], "NETRC=") {
+		t.Fatalf("expected NETRC= env var, got %s", gitEnv[0])
+	}
+
+	netrcPath := strings.TrimPrefix(gitEnv[0], "NETRC=")
+	content, err := os.ReadFile(netrcPath)
+	if err != nil {
+		t.Fatalf("read netrc: %v", err)
+	}
+	expected := "machine github.com login myuser password mytoken\n"
+	if string(content) != expected {
+		t.Errorf("netrc content = %q, want %q", content, expected)
+	}
+}
+
+func TestConfigureGitAuthSSH(t *testing.T) {
+	credDir := t.TempDir()
+	writeTestFile(t, filepath.Join(credDir, "sshPrivateKey"), "-----BEGIN OPENSSH PRIVATE KEY-----\nfake\n-----END OPENSSH PRIVATE KEY-----\n")
+
+	env := map[string]string{"PARAM_GIT_CREDENTIALS_PATH": credDir}
+	gitEnv, cleanup := configureGitAuth(env, "git@github.com:org/repo.git")
+	if cleanup != nil {
+		defer cleanup()
+	}
+
+	if len(gitEnv) != 1 {
+		t.Fatalf("expected 1 env var, got %d: %v", len(gitEnv), gitEnv)
+	}
+	if !strings.HasPrefix(gitEnv[0], "GIT_SSH_COMMAND=") {
+		t.Fatalf("expected GIT_SSH_COMMAND= env var, got %s", gitEnv[0])
+	}
+
+	sshCmd := strings.TrimPrefix(gitEnv[0], "GIT_SSH_COMMAND=")
+	if !strings.Contains(sshCmd, "-i ") {
+		t.Errorf("SSH command should contain -i flag: %s", sshCmd)
+	}
+	if !strings.Contains(sshCmd, "StrictHostKeyChecking=no") {
+		t.Errorf("SSH command should disable host key checking: %s", sshCmd)
+	}
+}
+
+func TestConfigureGitAuthSSHOverridesPassword(t *testing.T) {
+	credDir := t.TempDir()
+	writeTestFile(t, filepath.Join(credDir, "sshPrivateKey"), "fake-key")
+	writeTestFile(t, filepath.Join(credDir, "username"), "myuser")
+	writeTestFile(t, filepath.Join(credDir, "password"), "mytoken")
+
+	env := map[string]string{"PARAM_GIT_CREDENTIALS_PATH": credDir}
+	gitEnv, cleanup := configureGitAuth(env, "git@github.com:org/repo.git")
+	if cleanup != nil {
+		defer cleanup()
+	}
+
+	if len(gitEnv) != 1 || !strings.HasPrefix(gitEnv[0], "GIT_SSH_COMMAND=") {
+		t.Errorf("SSH should take precedence over password, got %v", gitEnv)
+	}
+}
+
+func TestConfigureGitAuthEmptyCredDir(t *testing.T) {
+	credDir := t.TempDir()
+	env := map[string]string{"PARAM_GIT_CREDENTIALS_PATH": credDir}
+
+	gitEnv, cleanup := configureGitAuth(env, "https://github.com/org/repo")
+	if gitEnv != nil {
+		t.Errorf("expected nil gitEnv for empty cred dir, got %v", gitEnv)
+	}
+	if cleanup != nil {
+		t.Error("expected nil cleanup for empty cred dir")
 	}
 }
 
