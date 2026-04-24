@@ -1,5 +1,5 @@
 Testing to do:
 
 - Make sure clustergroup used via git works on hub and spoke
-- Make sure private git repos still work
-- Make sure private git repos behind custom CA still work
+- Make sure private git repos still work (need to use the usual git secrets and do the magic that way, mmh not sure that will work easily?)
+- Make sure private git repos behind custom CA still work (this should be fine, but needs to be tested)
