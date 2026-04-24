@@ -1,10 +1,12 @@
 BINARY := vp-argocd-plugin
 COVERAGE_THRESHOLD ?= 30
+GOLANGCI_IMG ?= docker.io/golangci/golangci-lint
+GOLANGCI_VERSION ?= 2.11.3
 IMG ?= quay.io/rhn_support_mbaldess/vp-argocd-plugin:latest
 GIT_COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 LDFLAGS := -X main.gitCommit=$(GIT_COMMIT)
 
-.PHONY: help build test test-integration test-all test-coverage clean docker-build docker-push
+.PHONY: help build test test-integration test-all test-coverage golangci-lint clean docker-build docker-push
 
 help: ## Display this help.
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[a-zA-Z_0-9-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
@@ -36,6 +38,9 @@ test-coverage: ## Run unit tests and verify coverage meets threshold (COVERAGE_T
 	else \
 		echo "OK: coverage meets threshold"; \
 	fi
+
+golangci-lint: ## Run golangci-lint via container.
+	podman run --pull=newer --rm -v $(PWD):/app:rw,z -w /app $(GOLANGCI_IMG):v$(GOLANGCI_VERSION) golangci-lint run -v
 
 test: test-unit test-integration ## Run unit and integration tests.
 
