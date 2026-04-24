@@ -147,6 +147,172 @@ func TestResolveSharedValueFilesNoShared(t *testing.T) {
 	}
 }
 
+func TestHelmRepoAlias(t *testing.T) {
+	tests := []struct {
+		dir  string
+		want string
+	}{
+		{"/tmp/cmp-chart-abc123", "_vp_abc123"},
+		{"/tmp/cmp-chart-git-def456", "_vp_git-def456"},
+		{"/tmp/other-prefix", "_vp_other-prefix"},
+	}
+	for _, tt := range tests {
+		got := helmRepoAlias(tt.dir)
+		if got != tt.want {
+			t.Errorf("helmRepoAlias(%q) = %q, want %q", tt.dir, got, tt.want)
+		}
+	}
+}
+
+func TestEnvDefault(t *testing.T) {
+	env := map[string]string{"KEY": "val"}
+
+	if got := envDefault(env, "KEY", "fallback"); got != "val" {
+		t.Errorf("expected val, got %q", got)
+	}
+	if got := envDefault(env, "MISSING", "fallback"); got != "fallback" {
+		t.Errorf("expected fallback, got %q", got)
+	}
+}
+
+func TestBuildValueFileArgsInlineValues(t *testing.T) {
+	td := t.TempDir()
+	env := map[string]string{
+		"PARAM_INLINE_VALUES": "foo: bar\nbaz: 1",
+	}
+
+	args, cleanup := buildValueFileArgs(env, td)
+	if cleanup == nil {
+		t.Fatal("expected cleanup func for inline values")
+	}
+	defer cleanup()
+
+	if len(args) != 2 {
+		t.Fatalf("expected 2 args (-f tmpfile), got %d: %v", len(args), args)
+	}
+	if args[0] != "-f" {
+		t.Errorf("expected -f, got %s", args[0])
+	}
+
+	content, err := os.ReadFile(args[1])
+	if err != nil {
+		t.Fatalf("read inline file: %v", err)
+	}
+	if string(content) != "foo: bar\nbaz: 1" {
+		t.Errorf("unexpected inline content: %q", content)
+	}
+}
+
+func TestBuildValueFileArgsEmpty(t *testing.T) {
+	td := t.TempDir()
+	env := map[string]string{}
+
+	args, cleanup := buildValueFileArgs(env, td)
+	if cleanup != nil {
+		t.Error("expected nil cleanup for empty env")
+	}
+	if len(args) != 0 {
+		t.Errorf("expected no args, got %v", args)
+	}
+}
+
+func TestBuildValueFileArgsWhitespaceAndLeadingSlash(t *testing.T) {
+	td := t.TempDir()
+	writeTestFile(t, filepath.Join(td, "a.yaml"), "a: 1")
+
+	env := map[string]string{
+		"PARAM_VALUE_FILES": "  /a.yaml  \n\n  ",
+	}
+
+	args, _ := buildValueFileArgs(env, td)
+	if len(args) != 2 {
+		t.Fatalf("expected 2 args, got %d: %v", len(args), args)
+	}
+	expected := filepath.Join(td, "a.yaml")
+	if args[1] != expected {
+		t.Errorf("expected %s, got %s", expected, args[1])
+	}
+}
+
+func TestHelmSetFromEnvEdgeCases(t *testing.T) {
+	env := map[string]string{
+		"PARAM_HELM_SET": "  \n  =nokey\n  keyonly\n  valid.key = spaced_value  \n",
+	}
+	got := helmSetFromEnv(env)
+
+	if _, ok := got[""]; ok {
+		t.Error("should not have empty key")
+	}
+	if v, ok := got["valid.key"]; !ok || v != "spaced_value" {
+		t.Errorf("expected valid.key=spaced_value, got %q (ok=%v)", v, ok)
+	}
+	if len(got) != 1 {
+		t.Errorf("expected 1 entry, got %d: %v", len(got), got)
+	}
+}
+
+func TestHelmSetFromEnvDotKeyOverridesParam(t *testing.T) {
+	env := map[string]string{
+		"PARAM_HELM_SET":   "global.pattern=from_param",
+		"global.pattern":   "from_dotkey",
+	}
+	got := helmSetFromEnv(env)
+
+	if got["global.pattern"] != "from_dotkey" {
+		t.Errorf("dot key should override PARAM_HELM_SET, got %q", got["global.pattern"])
+	}
+}
+
+func TestResolveChartPathLocal(t *testing.T) {
+	env := map[string]string{}
+	path, cleanup := resolveChartPath(env)
+	if cleanup != nil {
+		t.Error("expected nil cleanup for local chart")
+	}
+	wd, _ := os.Getwd()
+	if path != wd {
+		t.Errorf("expected cwd %q, got %q", wd, path)
+	}
+}
+
+func TestCheckArgsGenerate(t *testing.T) {
+	origArgs := os.Args
+	defer func() { os.Args = origArgs }()
+
+	os.Args = []string{"vp-argocd-plugin", "generate"}
+	checkArgs()
+}
+
+func TestResolveSharedValueFilesNonStringEntry(t *testing.T) {
+	td := t.TempDir()
+
+	writeTestFile(t, filepath.Join(td, "values.yaml"),
+		"clusterGroup:\n  sharedValueFiles:\n    - 42\n")
+
+	env := map[string]string{}
+	vfArgs := []string{"-f", filepath.Join(td, "values.yaml")}
+
+	sharedArgs := resolveSharedValueFiles(env, td, vfArgs)
+	if len(sharedArgs) != 0 {
+		t.Errorf("expected no shared args for non-string entry, got %v", sharedArgs)
+	}
+}
+
+func TestResolveSharedValueFilesMissingResolved(t *testing.T) {
+	td := t.TempDir()
+
+	writeTestFile(t, filepath.Join(td, "values.yaml"),
+		"clusterGroup:\n  sharedValueFiles:\n    - '/nonexistent/file.yaml'\n")
+
+	env := map[string]string{}
+	vfArgs := []string{"-f", filepath.Join(td, "values.yaml")}
+
+	sharedArgs := resolveSharedValueFiles(env, td, vfArgs)
+	if len(sharedArgs) != 0 {
+		t.Errorf("expected no shared args for missing file, got %v", sharedArgs)
+	}
+}
+
 func writeTestFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0600); err != nil {

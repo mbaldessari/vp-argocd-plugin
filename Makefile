@@ -1,9 +1,10 @@
 BINARY := vp-argocd-plugin
+COVERAGE_THRESHOLD ?= 30
 IMG ?= quay.io/rhn_support_mbaldess/vp-argocd-plugin:latest
 GIT_COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 LDFLAGS := -X main.gitCommit=$(GIT_COMMIT)
 
-.PHONY: help build test test-integration test-all clean docker-build docker-push
+.PHONY: help build test test-integration test-all test-coverage clean docker-build docker-push
 
 help: ## Display this help.
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[a-zA-Z_0-9-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
@@ -23,6 +24,18 @@ test-unit: ## Run unit tests.
 
 test-integration: ## Run integration tests (requires helm).
 	go test -tags=integration -count=1 -v ./cmd/generate/
+
+test-coverage: ## Run unit tests and verify coverage meets threshold (COVERAGE_THRESHOLD=30).
+	@echo "Coverage threshold: $(COVERAGE_THRESHOLD)%"
+	@go test -coverprofile=coverage.out ./... && \
+	total=$$(go tool cover -func=coverage.out | awk '/^total:/ {print $$3}' | tr -d '%') && \
+	echo "Total coverage: $${total}%" && \
+	if [ $$(echo "$${total} < $(COVERAGE_THRESHOLD)" | bc) -eq 1 ]; then \
+		echo "FAIL: coverage $${total}% is below threshold $(COVERAGE_THRESHOLD)%"; \
+		exit 1; \
+	else \
+		echo "OK: coverage meets threshold"; \
+	fi
 
 test: test-unit test-integration ## Run unit and integration tests.
 
