@@ -251,7 +251,32 @@ func TestCheckArgsGenerate(t *testing.T) {
 	defer func() { os.Args = origArgs }()
 
 	os.Args = []string{"vp-argocd-plugin", "generate"}
-	checkArgs()
+	if got := checkArgs(); got != "generate" {
+		t.Errorf("checkArgs() = %q, want %q", got, "generate")
+	}
+}
+
+func TestCheckArgsInit(t *testing.T) {
+	origArgs := os.Args
+	defer func() { os.Args = origArgs }()
+
+	os.Args = []string{"vp-argocd-plugin", "init"}
+	if got := checkArgs(); got != "init" {
+		t.Errorf("checkArgs() = %q, want %q", got, "init")
+	}
+}
+
+func TestRunInitNoKubeconfig(t *testing.T) {
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "nonexistent"))
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+
+	err := runInit()
+	if err == nil {
+		t.Fatal("expected error when kubeconfig is missing")
+	}
+	if !strings.Contains(err.Error(), "kubernetes config not available") {
+		t.Errorf("unexpected error: %v", err)
+	}
 }
 
 func TestResolveSharedValueFilesNonStringEntry(t *testing.T) {

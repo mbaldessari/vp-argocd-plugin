@@ -19,30 +19,26 @@ const defaultGitCredentialsDir = "/var/run/vp-git-credentials"
 var gitCommit = "unknown"
 
 func main() {
-	checkArgs()
+	subcmd := checkArgs()
 
 	log.SetPrefix("VP_CMP: ")
 	log.SetFlags(0)
 
 	log.Printf("vp-argocd-plugin commit=%s", gitCommit)
 
-	// Get retry configuration
-	retryConfig := getRetryConfig()
-
-	// Execute the main plugin logic with retry capability
-	err := executeWithRetry(func() error {
-		// Check ArgoCD readiness before proceeding (but skip in test environments)
-		if err := waitForArgoCDReadiness(); err != nil {
-			log.Printf("ArgoCD readiness check failed: %v", err)
-			log.Printf("Continuing without readiness check...")
+	switch subcmd {
+	case "init":
+		if err := runInit(); err != nil {
+			log.Fatalf("Init failed: %v", err)
 		}
-
-		// Execute main plugin logic
-		return mainWithRetry()
-	}, retryConfig, "plugin execution")
-
-	if err != nil {
-		log.Fatalf("Plugin execution failed: %v", err)
+	case "generate":
+		retryConfig := getRetryConfig()
+		err := executeWithRetry(func() error {
+			return mainWithRetry()
+		}, retryConfig, "plugin execution")
+		if err != nil {
+			log.Fatalf("Plugin execution failed: %v", err)
+		}
 	}
 }
 
@@ -77,13 +73,17 @@ func mustGetwd() string {
 	return wd
 }
 
-// waitForArgoCDReadiness waits for ArgoCD to be ready before proceeding
-func waitForArgoCDReadiness() error {
-	checker, err := NewArgoCDReadinessChecker()
+// runInit checks that the kubernetes config is available and ArgoCD is ready.
+// Called by the CMP init command; a non-zero exit tells ArgoCD to retry.
+func runInit() error {
+	config, err := getKubernetesConfig()
 	if err != nil {
-		log.Printf("Failed to create ArgoCD readiness checker: %v", err)
-		log.Printf("Continuing without readiness check...")
-		return nil  // Don't fail, just continue
+		return fmt.Errorf("kubernetes config not available: %v", err)
+	}
+
+	checker, err := NewArgoCDReadinessChecker(config)
+	if err != nil {
+		return fmt.Errorf("failed to create ArgoCD readiness checker: %v", err)
 	}
 
 	return checker.WaitForArgoCDReady()
@@ -454,15 +454,15 @@ func envDefault(env map[string]string, key, def string) string {
 	return def
 }
 
-func checkArgs() {
-	// The binary supports a "generate" subcommand for CMP compatibility.
-	// When run without args or with "generate", proceed normally.
+func checkArgs() string {
 	if len(os.Args) <= 1 {
-		fmt.Fprintf(os.Stderr, "Usage: %s generate\n", os.Args[0])
+		fmt.Fprintf(os.Stderr, "Usage: %s <init|generate>\n", os.Args[0])
 		os.Exit(1)
 	}
-	if os.Args[1] != "generate" {
-		fmt.Fprintf(os.Stderr, "Usage: %s generate\n", os.Args[0])
+	subcmd := os.Args[1]
+	if subcmd != "init" && subcmd != "generate" {
+		fmt.Fprintf(os.Stderr, "Usage: %s <init|generate>\n", os.Args[0])
 		os.Exit(1)
 	}
+	return subcmd
 }

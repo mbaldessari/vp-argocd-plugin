@@ -3,6 +3,8 @@ kind: ConfigManagementPlugin
 metadata:
   name: helm-shared-valuefiles
 spec:
+  init:
+    command: ["/usr/local/bin/vp-argocd-plugin", "init"]
   generate:
     command: ["/usr/local/bin/vp-argocd-plugin", "generate"]
   discover:

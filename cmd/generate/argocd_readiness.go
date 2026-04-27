@@ -28,22 +28,16 @@ type ArgoCDReadinessChecker struct {
 	namespace string
 }
 
-// NewArgoCDReadinessChecker creates a new readiness checker
-func NewArgoCDReadinessChecker() (*ArgoCDReadinessChecker, error) {
-	config, err := getKubernetesConfig()
-	if err != nil {
-		return nil, fmt.Errorf("failed to get kubernetes config: %v", err)
-	}
-
+// NewArgoCDReadinessChecker creates a new readiness checker using the provided config.
+func NewArgoCDReadinessChecker(config *rest.Config) (*ArgoCDReadinessChecker, error) {
 	client, err := dynamic.NewForConfig(config)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create dynamic client: %v", err)
 	}
 
-	// Get ArgoCD namespace from environment
 	namespace := os.Getenv("ARGOCD_APP_NAMESPACE")
 	if namespace == "" {
-		namespace = "openshift-gitops" // fallback
+		namespace = "openshift-gitops"
 	}
 
 	return &ArgoCDReadinessChecker{
