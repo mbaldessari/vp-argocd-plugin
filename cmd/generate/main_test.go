@@ -1,6 +1,8 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -266,37 +268,69 @@ func TestCheckArgsInit(t *testing.T) {
 	}
 }
 
-func TestRunInitNoKubeconfigNoEnv(t *testing.T) {
+func TestRunInitFallsBackToHealthCheck(t *testing.T) {
+	// Start a fake ArgoCD health endpoint
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer srv.Close()
+
 	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "nonexistent"))
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
-	t.Setenv("KUBERNETES_SERVICE_PORT", "")
+	t.Setenv("VP_CMP_ARGOCD_SERVER", srv.Listener.Addr().String())
 
 	err := runInit()
 	if err != nil {
-		t.Fatalf("expected success when no kubeconfig and no KUBERNETES_SERVICE_HOST, got: %v", err)
+		t.Fatalf("expected success with healthy ArgoCD server, got: %v", err)
 	}
 }
 
-func TestRunInitNoKubeconfigUnreachableAPI(t *testing.T) {
-	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "nonexistent"))
-	t.Setenv("KUBERNETES_SERVICE_HOST", "192.0.2.1")
-	t.Setenv("KUBERNETES_SERVICE_PORT", "1")
+func TestWaitForArgoCDHealthyOK(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
 
-	err := runInit()
-	if err == nil {
-		t.Fatal("expected error when API server is unreachable")
+	t.Setenv("VP_CMP_ARGOCD_SERVER", srv.Listener.Addr().String())
+
+	if err := waitForArgoCDHealthy(); err != nil {
+		t.Errorf("expected success, got: %v", err)
 	}
-	if !strings.Contains(err.Error(), "API server not reachable") {
+}
+
+func TestWaitForArgoCDHealthyUnreachable(t *testing.T) {
+	// Point at an address that will refuse connections
+	t.Setenv("VP_CMP_ARGOCD_SERVER", "192.0.2.1:1")
+	t.Setenv("VP_CMP_MAX_RETRIES", "1")
+
+	err := waitForArgoCDHealthy()
+	if err == nil {
+		t.Fatal("expected error when ArgoCD is unreachable")
+	}
+	if !strings.Contains(err.Error(), "not ready") {
 		t.Errorf("unexpected error: %v", err)
 	}
 }
 
-func TestCheckAPIServerReachableNoEnv(t *testing.T) {
-	t.Setenv("KUBERNETES_SERVICE_HOST", "")
-	t.Setenv("KUBERNETES_SERVICE_PORT", "")
+func TestArgoCDHealthURLDefault(t *testing.T) {
+	t.Setenv("VP_CMP_ARGOCD_SERVER", "")
+	t.Setenv("ARGOCD_APP_NAMESPACE", "openshift-gitops")
 
-	if err := checkAPIServerReachable(); err != nil {
-		t.Errorf("expected nil when env vars not set, got: %v", err)
+	got := argoCDHealthURL()
+	expected := "http://openshift-gitops-server.openshift-gitops.svc:8080/healthz"
+	if got != expected {
+		t.Errorf("argoCDHealthURL() = %q, want %q", got, expected)
+	}
+}
+
+func TestArgoCDHealthURLCustomServer(t *testing.T) {
+	t.Setenv("VP_CMP_ARGOCD_SERVER", "my-argocd:8080")
+
+	got := argoCDHealthURL()
+	if got != "http://my-argocd:8080/healthz" {
+		t.Errorf("argoCDHealthURL() = %q, want custom server URL", got)
 	}
 }
 

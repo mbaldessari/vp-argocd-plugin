@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 	"log"
-	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -75,7 +75,13 @@ func mustGetwd() string {
 	return wd
 }
 
-// runInit checks that the cluster is reachable and, if possible, that ArgoCD is ready.
+const (
+	defaultArgoCDServerName = "openshift-gitops-server"
+	initMaxRetries          = 20
+	initRetryInterval       = 30 * time.Second
+)
+
+// runInit checks that ArgoCD is ready by hitting its health endpoint.
 // Called by the CMP init command; a non-zero exit tells ArgoCD to retry.
 func runInit() error {
 	// Try full kubernetes config first (in-cluster token or KUBECONFIG file).
@@ -88,31 +94,55 @@ func runInit() error {
 		return checker.WaitForArgoCDReady()
 	}
 
-	// No k8s credentials available — fall back to a basic API server
-	// connectivity check using the KUBERNETES_SERVICE_HOST env var that
-	// Kubernetes injects into every pod.
-	log.Printf("No kubernetes credentials available (%v), falling back to API server connectivity check", err)
-	return checkAPIServerReachable()
+	log.Printf("No kubernetes credentials available (%v), falling back to ArgoCD health check", err)
+	return waitForArgoCDHealthy()
 }
 
-// checkAPIServerReachable verifies the Kubernetes API server is reachable
-// via a TCP connection using the KUBERNETES_SERVICE_HOST/PORT env vars.
-func checkAPIServerReachable() error {
-	host := os.Getenv("KUBERNETES_SERVICE_HOST")
-	port := os.Getenv("KUBERNETES_SERVICE_PORT")
-	if host == "" || port == "" {
-		log.Printf("KUBERNETES_SERVICE_HOST/PORT not set, skipping connectivity check")
-		return nil
+// argoCDHealthURL returns the ArgoCD server health endpoint URL.
+// Uses VP_CMP_ARGOCD_SERVER env var if set, otherwise derives it from
+// the namespace (e.g. openshift-gitops-server.openshift-gitops.svc:8080).
+func argoCDHealthURL() string {
+	if server := os.Getenv("VP_CMP_ARGOCD_SERVER"); server != "" {
+		return fmt.Sprintf("http://%s/healthz", server)
 	}
 
-	addr := net.JoinHostPort(host, port)
-	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
-	if err != nil {
-		return fmt.Errorf("API server not reachable at %s: %v", addr, err)
+	namespace := os.Getenv("ARGOCD_APP_NAMESPACE")
+	if namespace == "" {
+		namespace = "openshift-gitops"
 	}
-	conn.Close()
-	log.Printf("API server reachable at %s", addr)
-	return nil
+	return fmt.Sprintf("http://%s.%s.svc:8080/healthz", defaultArgoCDServerName, namespace)
+}
+
+// waitForArgoCDHealthy polls the ArgoCD server /healthz endpoint until
+// it returns HTTP 200 or retries are exhausted.
+func waitForArgoCDHealthy() error {
+	healthURL := argoCDHealthURL()
+	client := &http.Client{Timeout: 5 * time.Second}
+
+	log.Printf("Waiting for ArgoCD health endpoint %s ...", healthURL)
+
+	for attempt := 0; attempt < initMaxRetries; attempt++ {
+		if attempt > 0 {
+			log.Printf("ArgoCD health check attempt %d/%d, waiting %v...",
+				attempt+1, initMaxRetries, initRetryInterval)
+			time.Sleep(initRetryInterval)
+		}
+
+		resp, err := client.Get(healthURL)
+		if err != nil {
+			log.Printf("ArgoCD health check failed (attempt %d): %v", attempt+1, err)
+			continue
+		}
+		resp.Body.Close()
+
+		if resp.StatusCode == http.StatusOK {
+			log.Printf("ArgoCD is healthy!")
+			return nil
+		}
+		log.Printf("ArgoCD health check returned %d (attempt %d)", resp.StatusCode, attempt+1)
+	}
+
+	return fmt.Errorf("ArgoCD health endpoint %s not ready after %d attempts", healthURL, initMaxRetries)
 }
 
 // resolveChartPath determines the chart location.
