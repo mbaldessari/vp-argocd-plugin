@@ -7,6 +7,7 @@ spec:
     command: ["/usr/local/bin/vp-argocd-plugin", "init"]
   generate:
     command: ["/usr/local/bin/vp-argocd-plugin", "generate"]
+  provideGitCreds: true
   discover:
     find:
       glob: "**/*"
