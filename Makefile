@@ -49,5 +49,12 @@ test: test-unit test-integration ## Run unit and integration tests.
 docker-build: ## Build the container image.
 	podman build --build-arg GIT_COMMIT=$(GIT_COMMIT) -t $(IMG) .
 
-docker-push: docker-build ## Build and push the container image.
-	podman push $(IMG)
+docker-push: docker-build ## Build and push the container image, then display the immutable digest reference.
+	@echo "Pushing image: $(IMG)"
+	@DIGEST_FILE=$$(mktemp) && \
+	 podman push --digestfile $$DIGEST_FILE $(IMG) && \
+	 REPO_WITHOUT_TAG=$$(echo $(IMG) | sed 's/:[^:]*$$//') && \
+	 DIGEST=$$(cat $$DIGEST_FILE) && \
+	 echo "Image pushed successfully!" && \
+	 echo "Full image reference with digest: $$REPO_WITHOUT_TAG@$$DIGEST" && \
+	 rm -f $$DIGEST_FILE
