@@ -26,34 +26,23 @@ func main() {
 
 	log.Printf("vp-argocd-plugin commit=%s", gitCommit)
 
-	// ArgoCD CMP prefixes plugin env vars with ARGOCD_ENV_.
-	// Map them back to the unprefixed names.
-	env := loadEnv()
+	// Get retry configuration
+	retryConfig := getRetryConfig()
 
-	repoRoot := gitRepoRoot()
-	log.Printf("REPO_ROOT=%s pwd=%s", repoRoot, mustGetwd())
-	log.Printf("PARAM_CHART_REPO_URL=%s", env["PARAM_CHART_REPO_URL"])
-	log.Printf("PARAM_VALUE_FILES=%s", env["PARAM_VALUE_FILES"])
+	// Execute the main plugin logic with retry capability
+	err := executeWithRetry(func() error {
+		// Check ArgoCD readiness before proceeding
+		if err := waitForArgoCDReadiness(); err != nil {
+			return fmt.Errorf("ArgoCD readiness check failed: %v", err)
+		}
 
-	// Determine chart location
-	chartPath, cleanupChart := resolveChartPath(env)
-	if cleanupChart != nil {
-		defer cleanupChart()
+		// Execute main plugin logic
+		return mainWithRetry()
+	}, retryConfig, "plugin execution")
+
+	if err != nil {
+		log.Fatalf("Plugin execution failed: %v", err)
 	}
-
-	// Build base helm arguments from plugin env
-	vfArgs, inlineCleanup := buildValueFileArgs(env, repoRoot)
-	if inlineCleanup != nil {
-		defer inlineCleanup()
-	}
-	setArgs := buildSetArgs(env)
-
-	// Pass 1: Resolve sharedValueFiles using the pkg/values library
-	sharedVFArgs := resolveSharedValueFiles(env, repoRoot, vfArgs)
-
-	// Pass 2: Full render with resolved sharedValueFiles
-	helmDepBuild(chartPath)
-	runHelmTemplate(chartPath, env, vfArgs, setArgs, sharedVFArgs)
 }
 
 // loadEnv reads all ARGOCD_ENV_* vars and maps them to unprefixed names.
@@ -85,6 +74,16 @@ func mustGetwd() string {
 		log.Fatalf("getwd: %v", err)
 	}
 	return wd
+}
+
+// waitForArgoCDReadiness waits for ArgoCD to be ready before proceeding
+func waitForArgoCDReadiness() error {
+	checker, err := NewArgoCDReadinessChecker()
+	if err != nil {
+		return fmt.Errorf("failed to create ArgoCD readiness checker: %v", err)
+	}
+
+	return checker.WaitForArgoCDReady()
 }
 
 // resolveChartPath determines the chart location.
