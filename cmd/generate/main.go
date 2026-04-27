@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/tls"
 	"fmt"
 	"log"
 	"net/http"
@@ -102,17 +103,17 @@ func runInit() error {
 // argoCDHealthURL returns the ArgoCD server health endpoint URL.
 // Uses VP_CMP_ARGOCD_SERVER env var if set, otherwise auto-detects
 // from the Kubernetes service env vars injected into the pod
-// (e.g. VP_GITOPS_SERVER_SERVICE_HOST / _SERVICE_PORT_HTTP).
+// (e.g. VP_GITOPS_SERVER_SERVICE_HOST / _SERVICE_PORT_HTTPS).
 func argoCDHealthURL() string {
 	if server := os.Getenv("VP_CMP_ARGOCD_SERVER"); server != "" {
-		return fmt.Sprintf("http://%s/healthz", server)
+		return fmt.Sprintf("https://%s/healthz", server)
 	}
 
 	if host, port := discoverArgoCDServer(); host != "" {
-		return fmt.Sprintf("http://%s:%s/healthz", host, port)
+		return fmt.Sprintf("https://%s:%s/healthz", host, port)
 	}
 
-	return fmt.Sprintf("http://%s.openshift-gitops.svc:8080/healthz", defaultArgoCDServerName)
+	return fmt.Sprintf("https://%s.openshift-gitops.svc:443/healthz", defaultArgoCDServerName)
 }
 
 // discoverArgoCDServer finds the ArgoCD server host and port from
@@ -137,12 +138,12 @@ func discoverArgoCDServer() (host, port string) {
 
 		host = os.Getenv(k)
 		prefix := strings.TrimSuffix(k, "_SERVICE_HOST")
-		port = os.Getenv(prefix + "_SERVICE_PORT_HTTP")
+		port = os.Getenv(prefix + "_SERVICE_PORT_HTTPS")
 		if port == "" {
 			port = os.Getenv(prefix + "_SERVICE_PORT")
 		}
 		if port == "" {
-			port = "8080"
+			port = "443"
 		}
 		log.Printf("Discovered ArgoCD server from env: %s=%s:%s", k, host, port)
 		return host, port
@@ -154,7 +155,12 @@ func discoverArgoCDServer() (host, port string) {
 // it returns HTTP 200 or retries are exhausted.
 func waitForArgoCDHealthy() error {
 	healthURL := argoCDHealthURL()
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // cluster-internal self-signed cert
+		},
+	}
 
 	log.Printf("Waiting for ArgoCD health endpoint %s ...", healthURL)
 

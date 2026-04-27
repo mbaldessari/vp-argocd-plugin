@@ -271,17 +271,19 @@ func TestCheckArgsInit(t *testing.T) {
 }
 
 func TestRunInitFallsBackToHealthCheck(t *testing.T) {
-	// Start a fake ArgoCD health endpoint
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
 			w.WriteHeader(http.StatusOK)
 		}
 	}))
 	defer srv.Close()
 
+	// Extract host:port from the TLS server URL
+	addr := strings.TrimPrefix(srv.URL, "https://")
+
 	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "nonexistent"))
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
-	t.Setenv("VP_CMP_ARGOCD_SERVER", srv.Listener.Addr().String())
+	t.Setenv("VP_CMP_ARGOCD_SERVER", addr)
 
 	err := runInit()
 	if err != nil {
@@ -290,12 +292,13 @@ func TestRunInitFallsBackToHealthCheck(t *testing.T) {
 }
 
 func TestWaitForArgoCDHealthyOK(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
 
-	t.Setenv("VP_CMP_ARGOCD_SERVER", srv.Listener.Addr().String())
+	addr := strings.TrimPrefix(srv.URL, "https://")
+	t.Setenv("VP_CMP_ARGOCD_SERVER", addr)
 
 	if err := waitForArgoCDHealthy(); err != nil {
 		t.Errorf("expected success, got: %v", err)
