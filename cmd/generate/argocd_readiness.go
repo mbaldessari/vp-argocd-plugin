@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -251,25 +250,6 @@ func isTestEnvironment() bool {
 	return false
 }
 
-// kubeConfigExists checks if a kubeconfig file exists
-func kubeConfigExists() bool {
-	kubeconfig := os.Getenv("KUBECONFIG")
-	if kubeconfig != "" {
-		if _, err := os.Stat(kubeconfig); err == nil {
-			return true
-		}
-	}
-
-	// Check default location
-	if homeDir, err := os.UserHomeDir(); err == nil {
-		defaultKubeConfig := filepath.Join(homeDir, ".kube", "config")
-		if _, err := os.Stat(defaultKubeConfig); err == nil {
-			return true
-		}
-	}
-
-	return false
-}
 
 // canConnectToKubernetes tries to connect to Kubernetes with a quick timeout
 func canConnectToKubernetes() bool {
