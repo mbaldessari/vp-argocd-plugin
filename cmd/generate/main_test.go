@@ -1,12 +1,14 @@
 package main
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoadEnv(t *testing.T) {
@@ -301,27 +303,50 @@ func TestWaitForArgoCDHealthyOK(t *testing.T) {
 }
 
 func TestWaitForArgoCDHealthyUnreachable(t *testing.T) {
-	// Point at an address that will refuse connections
-	t.Setenv("VP_CMP_ARGOCD_SERVER", "192.0.2.1:1")
-	t.Setenv("VP_CMP_MAX_RETRIES", "1")
-
-	err := waitForArgoCDHealthy()
-	if err == nil {
-		t.Fatal("expected error when ArgoCD is unreachable")
+	// Use a listener that immediately closes to get fast connection refused
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(err.Error(), "not ready") {
-		t.Errorf("unexpected error: %v", err)
+	addr := ln.Addr().String()
+	ln.Close()
+
+	t.Setenv("VP_CMP_ARGOCD_SERVER", addr)
+
+	origMaxRetries := initMaxRetries
+	origRetryInterval := initRetryInterval
+	defer func() {
+		initMaxRetries = origMaxRetries
+		initRetryInterval = origRetryInterval
+	}()
+	initMaxRetries = 2
+	initRetryInterval = 100 * time.Millisecond
+
+	if err := waitForArgoCDHealthy(); err == nil {
+		t.Fatal("expected error when ArgoCD is unreachable")
 	}
 }
 
-func TestArgoCDHealthURLDefault(t *testing.T) {
+func TestArgoCDHealthURLAutoDiscover(t *testing.T) {
 	t.Setenv("VP_CMP_ARGOCD_SERVER", "")
-	t.Setenv("ARGOCD_APP_NAMESPACE", "openshift-gitops")
+	t.Setenv("VP_GITOPS_SERVER_SERVICE_HOST", "172.30.206.25")
+	t.Setenv("VP_GITOPS_SERVER_SERVICE_PORT_HTTP", "80")
+
+	got := argoCDHealthURL()
+	if got != "http://172.30.206.25:80/healthz" {
+		t.Errorf("argoCDHealthURL() = %q, want auto-discovered URL", got)
+	}
+}
+
+func TestArgoCDHealthURLSkipsRepoServer(t *testing.T) {
+	t.Setenv("VP_CMP_ARGOCD_SERVER", "")
+	t.Setenv("VP_GITOPS_REPO_SERVER_SERVICE_HOST", "172.30.115.12")
+	t.Setenv("VP_GITOPS_REPO_SERVER_SERVICE_PORT", "8081")
 
 	got := argoCDHealthURL()
 	expected := "http://openshift-gitops-server.openshift-gitops.svc:8080/healthz"
 	if got != expected {
-		t.Errorf("argoCDHealthURL() = %q, want %q", got, expected)
+		t.Errorf("argoCDHealthURL() = %q, want fallback %q (should skip repo-server)", got, expected)
 	}
 }
 

@@ -75,10 +75,11 @@ func mustGetwd() string {
 	return wd
 }
 
-const (
-	defaultArgoCDServerName = "openshift-gitops-server"
-	initMaxRetries          = 20
-	initRetryInterval       = 30 * time.Second
+const defaultArgoCDServerName = "openshift-gitops-server"
+
+var (
+	initMaxRetries    = 20
+	initRetryInterval = 30 * time.Second
 )
 
 // runInit checks that ArgoCD is ready by hitting its health endpoint.
@@ -99,18 +100,54 @@ func runInit() error {
 }
 
 // argoCDHealthURL returns the ArgoCD server health endpoint URL.
-// Uses VP_CMP_ARGOCD_SERVER env var if set, otherwise derives it from
-// the namespace (e.g. openshift-gitops-server.openshift-gitops.svc:8080).
+// Uses VP_CMP_ARGOCD_SERVER env var if set, otherwise auto-detects
+// from the Kubernetes service env vars injected into the pod
+// (e.g. VP_GITOPS_SERVER_SERVICE_HOST / _SERVICE_PORT_HTTP).
 func argoCDHealthURL() string {
 	if server := os.Getenv("VP_CMP_ARGOCD_SERVER"); server != "" {
 		return fmt.Sprintf("http://%s/healthz", server)
 	}
 
-	namespace := os.Getenv("ARGOCD_APP_NAMESPACE")
-	if namespace == "" {
-		namespace = "openshift-gitops"
+	if host, port := discoverArgoCDServer(); host != "" {
+		return fmt.Sprintf("http://%s:%s/healthz", host, port)
 	}
-	return fmt.Sprintf("http://%s.%s.svc:8080/healthz", defaultArgoCDServerName, namespace)
+
+	return fmt.Sprintf("http://%s.openshift-gitops.svc:8080/healthz", defaultArgoCDServerName)
+}
+
+// discoverArgoCDServer finds the ArgoCD server host and port from
+// Kubernetes-injected service env vars. It looks for *_SERVER_SERVICE_HOST
+// where the name contains GITOPS but excludes repo-server, dex-server, etc.
+func discoverArgoCDServer() (host, port string) {
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if !strings.HasSuffix(k, "_SERVER_SERVICE_HOST") {
+			continue
+		}
+		if !strings.Contains(k, "GITOPS") {
+			continue
+		}
+		// Skip repo-server, dex-server, metrics services
+		upper := strings.ToUpper(k)
+		if strings.Contains(upper, "REPO_SERVER") ||
+			strings.Contains(upper, "DEX_SERVER") ||
+			strings.Contains(upper, "METRICS") {
+			continue
+		}
+
+		host = os.Getenv(k)
+		prefix := strings.TrimSuffix(k, "_SERVICE_HOST")
+		port = os.Getenv(prefix + "_SERVICE_PORT_HTTP")
+		if port == "" {
+			port = os.Getenv(prefix + "_SERVICE_PORT")
+		}
+		if port == "" {
+			port = "8080"
+		}
+		log.Printf("Discovered ArgoCD server from env: %s=%s:%s", k, host, port)
+		return host, port
+	}
+	return "", ""
 }
 
 // waitForArgoCDHealthy polls the ArgoCD server /healthz endpoint until
