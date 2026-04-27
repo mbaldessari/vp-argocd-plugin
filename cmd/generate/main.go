@@ -3,12 +3,14 @@ package main
 import (
 	"fmt"
 	"log"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/hybrid-cloud-patterns/patterns-operator/pkg/values"
 )
@@ -73,20 +75,44 @@ func mustGetwd() string {
 	return wd
 }
 
-// runInit checks that the kubernetes config is available and ArgoCD is ready.
+// runInit checks that the cluster is reachable and, if possible, that ArgoCD is ready.
 // Called by the CMP init command; a non-zero exit tells ArgoCD to retry.
 func runInit() error {
+	// Try full kubernetes config first (in-cluster token or KUBECONFIG file).
 	config, err := getKubernetesConfig()
-	if err != nil {
-		return fmt.Errorf("kubernetes config not available: %v", err)
+	if err == nil {
+		checker, err := NewArgoCDReadinessChecker(config)
+		if err != nil {
+			return fmt.Errorf("failed to create ArgoCD readiness checker: %v", err)
+		}
+		return checker.WaitForArgoCDReady()
 	}
 
-	checker, err := NewArgoCDReadinessChecker(config)
-	if err != nil {
-		return fmt.Errorf("failed to create ArgoCD readiness checker: %v", err)
+	// No k8s credentials available — fall back to a basic API server
+	// connectivity check using the KUBERNETES_SERVICE_HOST env var that
+	// Kubernetes injects into every pod.
+	log.Printf("No kubernetes credentials available (%v), falling back to API server connectivity check", err)
+	return checkAPIServerReachable()
+}
+
+// checkAPIServerReachable verifies the Kubernetes API server is reachable
+// via a TCP connection using the KUBERNETES_SERVICE_HOST/PORT env vars.
+func checkAPIServerReachable() error {
+	host := os.Getenv("KUBERNETES_SERVICE_HOST")
+	port := os.Getenv("KUBERNETES_SERVICE_PORT")
+	if host == "" || port == "" {
+		log.Printf("KUBERNETES_SERVICE_HOST/PORT not set, skipping connectivity check")
+		return nil
 	}
 
-	return checker.WaitForArgoCDReady()
+	addr := net.JoinHostPort(host, port)
+	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
+	if err != nil {
+		return fmt.Errorf("API server not reachable at %s: %v", addr, err)
+	}
+	conn.Close()
+	log.Printf("API server reachable at %s", addr)
+	return nil
 }
 
 // resolveChartPath determines the chart location.

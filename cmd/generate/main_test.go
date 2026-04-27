@@ -266,16 +266,37 @@ func TestCheckArgsInit(t *testing.T) {
 	}
 }
 
-func TestRunInitNoKubeconfig(t *testing.T) {
+func TestRunInitNoKubeconfigNoEnv(t *testing.T) {
 	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "nonexistent"))
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	t.Setenv("KUBERNETES_SERVICE_PORT", "")
+
+	err := runInit()
+	if err != nil {
+		t.Fatalf("expected success when no kubeconfig and no KUBERNETES_SERVICE_HOST, got: %v", err)
+	}
+}
+
+func TestRunInitNoKubeconfigUnreachableAPI(t *testing.T) {
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "nonexistent"))
+	t.Setenv("KUBERNETES_SERVICE_HOST", "192.0.2.1")
+	t.Setenv("KUBERNETES_SERVICE_PORT", "1")
 
 	err := runInit()
 	if err == nil {
-		t.Fatal("expected error when kubeconfig is missing")
+		t.Fatal("expected error when API server is unreachable")
 	}
-	if !strings.Contains(err.Error(), "kubernetes config not available") {
+	if !strings.Contains(err.Error(), "API server not reachable") {
 		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+func TestCheckAPIServerReachableNoEnv(t *testing.T) {
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	t.Setenv("KUBERNETES_SERVICE_PORT", "")
+
+	if err := checkAPIServerReachable(); err != nil {
+		t.Errorf("expected nil when env vars not set, got: %v", err)
 	}
 }
 
