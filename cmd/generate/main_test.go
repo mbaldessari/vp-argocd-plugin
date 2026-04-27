@@ -333,10 +333,10 @@ func TestWaitForArgoCDHealthyUnreachable(t *testing.T) {
 func TestArgoCDHealthURLAutoDiscover(t *testing.T) {
 	t.Setenv("VP_CMP_ARGOCD_SERVER", "")
 	t.Setenv("VP_GITOPS_SERVER_SERVICE_HOST", "172.30.206.25")
-	t.Setenv("VP_GITOPS_SERVER_SERVICE_PORT_HTTP", "80")
+	t.Setenv("VP_GITOPS_SERVER_SERVICE_PORT_HTTPS", "443")
 
 	got := argoCDHealthURL()
-	if got != "http://172.30.206.25:80/healthz" {
+	if got != "https://172.30.206.25:443/healthz" {
 		t.Errorf("argoCDHealthURL() = %q, want auto-discovered URL", got)
 	}
 }
@@ -347,17 +347,17 @@ func TestArgoCDHealthURLSkipsRepoServer(t *testing.T) {
 	t.Setenv("VP_GITOPS_REPO_SERVER_SERVICE_PORT", "8081")
 
 	got := argoCDHealthURL()
-	expected := "http://openshift-gitops-server.openshift-gitops.svc:8080/healthz"
+	expected := "https://openshift-gitops-server.openshift-gitops.svc:443/healthz"
 	if got != expected {
 		t.Errorf("argoCDHealthURL() = %q, want fallback %q (should skip repo-server)", got, expected)
 	}
 }
 
 func TestArgoCDHealthURLCustomServer(t *testing.T) {
-	t.Setenv("VP_CMP_ARGOCD_SERVER", "my-argocd:8080")
+	t.Setenv("VP_CMP_ARGOCD_SERVER", "my-argocd:443")
 
 	got := argoCDHealthURL()
-	if got != "http://my-argocd:8080/healthz" {
+	if got != "https://my-argocd:443/healthz" {
 		t.Errorf("argoCDHealthURL() = %q, want custom server URL", got)
 	}
 }
