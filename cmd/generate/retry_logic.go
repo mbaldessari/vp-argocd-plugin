@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 )
@@ -150,8 +151,21 @@ func mainWithRetry() error {
 	log.Printf("PARAM_CHART_REPO_URL=%s", env["PARAM_CHART_REPO_URL"])
 	log.Printf("PARAM_VALUE_FILES=%s", env["PARAM_VALUE_FILES"])
 
-	// Determine chart location
-	chartPath, cleanupChart := resolveChartPath(env)
+	var chartPath string
+	var cleanupChart func()
+
+	if cachedPath, ok := readInitChartPath(); ok {
+		chartPath = cachedPath
+		log.Printf("Using chart prepared by init: %s", chartPath)
+		if chartPath != mustGetwd() {
+			tmpDir := filepath.Dir(chartPath)
+			cleanupChart = func() { _ = os.RemoveAll(tmpDir) }
+		}
+	} else {
+		log.Printf("No init chart marker found, downloading chart")
+		chartPath, cleanupChart = resolveChartPath(env)
+		helmDepBuild(chartPath)
+	}
 	if cleanupChart != nil {
 		defer cleanupChart()
 	}
@@ -167,7 +181,6 @@ func mainWithRetry() error {
 	sharedVFArgs := resolveSharedValueFiles(env, repoRoot, vfArgs)
 
 	// Pass 2: Full render with resolved sharedValueFiles
-	helmDepBuild(chartPath)
 	runHelmTemplate(chartPath, env, vfArgs, setArgs, sharedVFArgs)
 
 	return nil

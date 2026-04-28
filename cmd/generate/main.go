@@ -17,6 +17,7 @@ import (
 )
 
 const defaultGitCredentialsDir = "/var/run/vp-git-credentials"
+const initChartPathFile = ".vp-init-chart-path"
 
 // Set via -ldflags at build time.
 var gitCommit = "unknown"
@@ -83,8 +84,9 @@ var (
 	initRetryInterval = 30 * time.Second
 )
 
-// runInit checks that ArgoCD is ready by hitting its health endpoint.
-// Called by the CMP init command; a non-zero exit tells ArgoCD to retry.
+// runInit checks that ArgoCD is ready, downloads the chart if needed,
+// and builds helm dependencies. The chart path is written to a marker
+// file so generate can skip the download.
 func runInit() error {
 	// Try full kubernetes config first (in-cluster token or KUBECONFIG file).
 	config, err := getKubernetesConfig()
@@ -93,11 +95,38 @@ func runInit() error {
 		if err != nil {
 			return fmt.Errorf("failed to create ArgoCD readiness checker: %v", err)
 		}
-		return checker.WaitForArgoCDReady()
+		if err := checker.WaitForArgoCDReady(); err != nil {
+			return err
+		}
+	} else {
+		log.Printf("No kubernetes credentials available (%v), falling back to ArgoCD health check", err)
+		if err := waitForArgoCDHealthy(); err != nil {
+			return err
+		}
 	}
 
-	log.Printf("No kubernetes credentials available (%v), falling back to ArgoCD health check", err)
-	return waitForArgoCDHealthy()
+	env := loadEnv()
+	chartPath, _ := resolveChartPath(env)
+	helmDepBuild(chartPath)
+
+	if err := writeInitChartPath(chartPath); err != nil {
+		return fmt.Errorf("failed to write init chart marker: %v", err)
+	}
+	log.Printf("Chart prepared at %s", chartPath)
+
+	return nil
+}
+
+func writeInitChartPath(chartPath string) error {
+	return os.WriteFile(filepath.Join(mustGetwd(), initChartPathFile), []byte(chartPath), 0600)
+}
+
+func readInitChartPath() (string, bool) {
+	data, err := os.ReadFile(filepath.Join(mustGetwd(), initChartPathFile))
+	if err != nil {
+		return "", false
+	}
+	return strings.TrimSpace(string(data)), true
 }
 
 // argoCDHealthURL returns the ArgoCD server health endpoint URL.

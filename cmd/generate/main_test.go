@@ -285,9 +285,52 @@ func TestRunInitFallsBackToHealthCheck(t *testing.T) {
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
 	t.Setenv("VP_CMP_ARGOCD_SERVER", addr)
 
+	t.Cleanup(func() { os.Remove(initChartPathFile) })
+
 	err := runInit()
 	if err != nil {
 		t.Fatalf("expected success with healthy ArgoCD server, got: %v", err)
+	}
+
+	// Verify marker file was written
+	path, ok := readInitChartPath()
+	if !ok {
+		t.Fatal("expected init to write chart path marker")
+	}
+	wd, _ := os.Getwd()
+	if path != wd {
+		t.Errorf("expected marker to contain cwd %q, got %q", wd, path)
+	}
+}
+
+func TestWriteReadInitChartPath(t *testing.T) {
+	origDir, _ := os.Getwd()
+	tmpDir := t.TempDir()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origDir)
+
+	if err := writeInitChartPath("/tmp/test-chart"); err != nil {
+		t.Fatalf("writeInitChartPath: %v", err)
+	}
+
+	path, ok := readInitChartPath()
+	if !ok {
+		t.Fatal("expected to read init chart path")
+	}
+	if path != "/tmp/test-chart" {
+		t.Errorf("expected /tmp/test-chart, got %q", path)
+	}
+}
+
+func TestReadInitChartPathMissing(t *testing.T) {
+	origDir, _ := os.Getwd()
+	tmpDir := t.TempDir()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origDir)
+
+	_, ok := readInitChartPath()
+	if ok {
+		t.Error("expected false when marker file doesn't exist")
 	}
 }
 
