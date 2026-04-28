@@ -88,21 +88,8 @@ var (
 // and builds helm dependencies. The chart path is written to a marker
 // file so generate can skip the download.
 func runInit() error {
-	// Try full kubernetes config first (in-cluster token or KUBECONFIG file).
-	config, err := getKubernetesConfig()
-	if err == nil {
-		checker, err := NewArgoCDReadinessChecker(config)
-		if err != nil {
-			return fmt.Errorf("failed to create ArgoCD readiness checker: %v", err)
-		}
-		if err := checker.WaitForArgoCDReady(); err != nil {
-			return err
-		}
-	} else {
-		log.Printf("No kubernetes credentials available (%v), falling back to ArgoCD health check", err)
-		if err := waitForArgoCDHealthy(); err != nil {
-			return err
-		}
+	if err := waitForArgoCDHealthy(); err != nil {
+		return err
 	}
 
 	env := loadEnv()

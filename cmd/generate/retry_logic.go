@@ -103,11 +103,6 @@ func isRetriableError(err error) bool {
 		"timeout",
 		"temporary failure",
 		"server unavailable",
-		"ArgoCD failed to become ready",
-		"no ArgoCD instances found",
-		"Default AppProject not found",
-		"failed to list ArgoCD instances",
-		"failed to get kubernetes config",
 	}
 
 	for _, pattern := range retriablePatterns {

@@ -270,7 +270,7 @@ func TestCheckArgsInit(t *testing.T) {
 	}
 }
 
-func TestRunInitFallsBackToHealthCheck(t *testing.T) {
+func TestRunInitHealthCheckAndChartMarker(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
 			w.WriteHeader(http.StatusOK)
@@ -278,11 +278,7 @@ func TestRunInitFallsBackToHealthCheck(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// Extract host:port from the TLS server URL
 	addr := strings.TrimPrefix(srv.URL, "https://")
-
-	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "nonexistent"))
-	t.Setenv("KUBERNETES_SERVICE_HOST", "")
 	t.Setenv("VP_CMP_ARGOCD_SERVER", addr)
 
 	t.Cleanup(func() { os.Remove(initChartPathFile) })

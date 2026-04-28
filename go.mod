@@ -2,11 +2,7 @@ module github.com/hybrid-cloud-patterns/vp-argocd-plugin
 
 go 1.24.6
 
-require (
-	github.com/hybrid-cloud-patterns/patterns-operator v0.0.0
-	k8s.io/apimachinery v0.36.0-alpha.1
-	k8s.io/client-go v12.0.0+incompatible
-)
+require github.com/hybrid-cloud-patterns/patterns-operator v0.0.0
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
@@ -49,7 +45,6 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2 // indirect
 	github.com/shopspring/decimal v1.4.0 // indirect
 	github.com/spf13/cast v1.7.1 // indirect
-	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	go.yaml.in/yaml/v2 v2.4.3 // indirect
 	go.yaml.in/yaml/v3 v3.0.4 // indirect
@@ -66,6 +61,8 @@ require (
 	helm.sh/helm/v3 v3.18.6 // indirect
 	k8s.io/api v0.33.4 // indirect
 	k8s.io/apiextensions-apiserver v0.33.4 // indirect
+	k8s.io/apimachinery v0.36.0-alpha.1 // indirect
+	k8s.io/client-go v12.0.0+incompatible // indirect
 	k8s.io/klog/v2 v2.130.1 // indirect
 	k8s.io/kube-openapi v0.0.0-20250610211856-8b98d1ed966a // indirect
 	k8s.io/utils v0.0.0-20250820121507-0af2bda4dd1d // indirect
