@@ -192,7 +192,7 @@ func waitForArgoCDHealthy() error {
 			log.Printf("ArgoCD health check failed (attempt %d): %v", attempt+1, err)
 			continue
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 
 		if resp.StatusCode == http.StatusOK {
 			log.Printf("ArgoCD is healthy!")

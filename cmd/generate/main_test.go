@@ -281,7 +281,7 @@ func TestRunInitHealthCheckAndChartMarker(t *testing.T) {
 	addr := strings.TrimPrefix(srv.URL, "https://")
 	t.Setenv("VP_CMP_ARGOCD_SERVER", addr)
 
-	t.Cleanup(func() { os.Remove(initChartPathFile) })
+	t.Cleanup(func() { _ = os.Remove(initChartPathFile) })
 
 	err := runInit()
 	if err != nil {
@@ -302,8 +302,10 @@ func TestRunInitHealthCheckAndChartMarker(t *testing.T) {
 func TestWriteReadInitChartPath(t *testing.T) {
 	origDir, _ := os.Getwd()
 	tmpDir := t.TempDir()
-	os.Chdir(tmpDir)
-	defer os.Chdir(origDir)
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(origDir) }()
 
 	if err := writeInitChartPath("/tmp/test-chart"); err != nil {
 		t.Fatalf("writeInitChartPath: %v", err)
@@ -321,8 +323,10 @@ func TestWriteReadInitChartPath(t *testing.T) {
 func TestReadInitChartPathMissing(t *testing.T) {
 	origDir, _ := os.Getwd()
 	tmpDir := t.TempDir()
-	os.Chdir(tmpDir)
-	defer os.Chdir(origDir)
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(origDir) }()
 
 	_, ok := readInitChartPath()
 	if ok {
@@ -351,7 +355,7 @@ func TestWaitForArgoCDHealthyUnreachable(t *testing.T) {
 		t.Fatal(err)
 	}
 	addr := ln.Addr().String()
-	ln.Close()
+	_ = ln.Close()
 
 	t.Setenv("VP_CMP_ARGOCD_SERVER", addr)
 
