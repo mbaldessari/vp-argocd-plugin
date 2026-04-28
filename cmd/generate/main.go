@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"log"
 	"net/http"
@@ -18,6 +19,12 @@ import (
 
 const defaultGitCredentialsDir = "/var/run/vp-git-credentials"
 const initChartPathFile = ".vp-init-chart-path"
+
+var (
+	saTokenPath     = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+	saCACertPath    = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+	saNamespacePath = "/var/run/secrets/kubernetes.io/serviceaccount/namespace"
+)
 
 // Set via -ldflags at build time.
 var gitCommit = "unknown"
@@ -91,6 +98,9 @@ func runInit() error {
 	if err := waitForArgoCDHealthy(); err != nil {
 		return err
 	}
+	if err := waitForDefaultAppProject(); err != nil {
+		return err
+	}
 
 	env := loadEnv()
 	chartPath, _ := resolveChartPath(env)
@@ -102,6 +112,82 @@ func runInit() error {
 	log.Printf("Chart prepared at %s", chartPath)
 
 	return nil
+}
+
+// waitForDefaultAppProject polls the Kubernetes API for the default
+// AppProject. This prevents a race where ArgoCD's /healthz is up but
+// the operator hasn't created the default project yet, causing syncs
+// to fail with InvalidSpecError.
+func waitForDefaultAppProject() error {
+	token, err := os.ReadFile(saTokenPath)
+	if err != nil {
+		log.Printf("No in-cluster credentials available, skipping AppProject check")
+		return nil
+	}
+
+	ns, err := os.ReadFile(saNamespacePath)
+	if err != nil {
+		ns = []byte("openshift-gitops")
+	}
+	namespace := strings.TrimSpace(string(ns))
+
+	host := os.Getenv("KUBERNETES_SERVICE_HOST")
+	port := os.Getenv("KUBERNETES_SERVICE_PORT")
+	if host == "" || port == "" {
+		log.Printf("No KUBERNETES_SERVICE_HOST/PORT set, skipping AppProject check")
+		return nil
+	}
+
+	apiURL := fmt.Sprintf("https://%s:%s/apis/argoproj.io/v1alpha1/namespaces/%s/appprojects/default",
+		host, port, namespace)
+
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
+	if caCert, err := os.ReadFile(saCACertPath); err == nil {
+		pool := x509.NewCertPool()
+		pool.AppendCertsFromPEM(caCert)
+		tlsConfig.RootCAs = pool
+	} else {
+		tlsConfig.InsecureSkipVerify = true //nolint:gosec // fallback for missing CA
+	}
+
+	client := &http.Client{
+		Timeout:   5 * time.Second,
+		Transport: &http.Transport{TLSClientConfig: tlsConfig},
+	}
+
+	bearerToken := strings.TrimSpace(string(token))
+	log.Printf("Waiting for default AppProject in namespace %s ...", namespace)
+
+	for attempt := 0; attempt < initMaxRetries; attempt++ {
+		if attempt > 0 {
+			log.Printf("AppProject check attempt %d/%d, waiting %v...",
+				attempt+1, initMaxRetries, initRetryInterval)
+			time.Sleep(initRetryInterval)
+		}
+
+		req, err := http.NewRequest("GET", apiURL, nil)
+		if err != nil {
+			log.Printf("Failed to create request: %v", err)
+			continue
+		}
+		req.Header.Set("Authorization", "Bearer "+bearerToken)
+
+		resp, err := client.Do(req)
+		if err != nil {
+			log.Printf("AppProject check failed (attempt %d): %v", attempt+1, err)
+			continue
+		}
+		_ = resp.Body.Close()
+
+		if resp.StatusCode == http.StatusOK {
+			log.Printf("Default AppProject exists in namespace %s", namespace)
+			return nil
+		}
+		log.Printf("AppProject check returned %d (attempt %d)", resp.StatusCode, attempt+1)
+	}
+
+	return fmt.Errorf("default AppProject not found in namespace %s after %d attempts",
+		namespace, initMaxRetries)
 }
 
 func writeInitChartPath(chartPath string) error {

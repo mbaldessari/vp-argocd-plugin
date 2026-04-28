@@ -405,6 +405,80 @@ func TestArgoCDHealthURLCustomServer(t *testing.T) {
 	}
 }
 
+func TestWaitForDefaultAppProjectNoCredentials(t *testing.T) {
+	// Without in-cluster credentials the check is skipped (returns nil)
+	err := waitForDefaultAppProject()
+	if err != nil {
+		t.Errorf("expected nil when no SA token, got: %v", err)
+	}
+}
+
+func TestWaitForDefaultAppProjectOK(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/appprojects/default") {
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer srv.Close()
+
+	addr := strings.TrimPrefix(srv.URL, "https://")
+	host, port, _ := strings.Cut(addr, ":")
+
+	// Create fake SA credentials
+	saDir := t.TempDir()
+	writeTestFile(t, filepath.Join(saDir, "token"), "fake-token")
+	writeTestFile(t, filepath.Join(saDir, "namespace"), "test-ns")
+
+	origToken, origNS, origCA := saTokenPath, saNamespacePath, saCACertPath
+	defer func() { saTokenPath, saNamespacePath, saCACertPath = origToken, origNS, origCA }()
+	saTokenPath = filepath.Join(saDir, "token")
+	saNamespacePath = filepath.Join(saDir, "namespace")
+	saCACertPath = filepath.Join(saDir, "nonexistent-ca") // force InsecureSkipVerify for test TLS server
+
+	t.Setenv("KUBERNETES_SERVICE_HOST", host)
+	t.Setenv("KUBERNETES_SERVICE_PORT", port)
+
+	err := waitForDefaultAppProject()
+	if err != nil {
+		t.Errorf("expected success, got: %v", err)
+	}
+}
+
+func TestWaitForDefaultAppProjectNotFound(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	addr := strings.TrimPrefix(srv.URL, "https://")
+	host, port, _ := strings.Cut(addr, ":")
+
+	saDir := t.TempDir()
+	writeTestFile(t, filepath.Join(saDir, "token"), "fake-token")
+	writeTestFile(t, filepath.Join(saDir, "namespace"), "test-ns")
+
+	origToken, origNS, origCA := saTokenPath, saNamespacePath, saCACertPath
+	origMaxRetries, origRetryInterval := initMaxRetries, initRetryInterval
+	defer func() {
+		saTokenPath, saNamespacePath, saCACertPath = origToken, origNS, origCA
+		initMaxRetries = origMaxRetries
+		initRetryInterval = origRetryInterval
+	}()
+	saTokenPath = filepath.Join(saDir, "token")
+	saNamespacePath = filepath.Join(saDir, "namespace")
+	saCACertPath = filepath.Join(saDir, "nonexistent-ca")
+	initMaxRetries = 2
+	initRetryInterval = 100 * time.Millisecond
+
+	t.Setenv("KUBERNETES_SERVICE_HOST", host)
+	t.Setenv("KUBERNETES_SERVICE_PORT", port)
+
+	err := waitForDefaultAppProject()
+	if err == nil {
+		t.Fatal("expected error when AppProject not found")
+	}
+}
+
 func TestResolveSharedValueFilesNonStringEntry(t *testing.T) {
 	td := t.TempDir()
 
